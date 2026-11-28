@@ -14,7 +14,8 @@ creating a **routine**, and only when you press *Push to Hevy* on a draft.
 | --- | --- |
 | **Mirror** | Pages through the Hevy Public API into SQLite (`data/hevy.db`). Full sync pulls workouts, exercise templates, routines, folders and body measurements. Incremental sync uses `/v1/workouts/events`, so edits and deletions upstream are reflected locally. |
 | **Memory** | Builds a ~1–2k token markdown brief from the mirror: weekly volume, sets per muscle group, top sets, estimated 1RM (Epley), RPE, rest gaps, bodyweight. This is what the coach actually reads. |
-| **Coach** | An agent loop over any OpenAI-compatible endpoint with 12 read-only tools (history, per-exercise progression, muscle balance, PRs, routine search…) and one write tool, `propose_routine`, which creates a local draft. |
+| **Coach** | An agent loop over any OpenAI-compatible endpoint with 12 read-only tools (history, per-exercise progression, muscle balance, PRs, routine search…) and one write tool, `propose_routine`, which creates a local draft. Tools travel in the OpenAI `{type:'function',function:{…}}` envelope, and repeated lookups are answered from the earlier result instead of burning a round. |
+| **Chat editing** | Every message can be rewritten, re-run or deleted from the chat: editing the first prompt renames the thread, resending drops that answer and everything after it, deleting removes the message and everything after it. Re-running uses no tools and no tool-call history as a last resort, so endpoints whose chat template chokes on tool turns still answer. |
 | **Drafts** | Every proposal is validated (exercise ids must exist, every set needs reps/range/duration/distance) and shown for review. Pushing is a human action. |
 | **Dashboard** | Weekly working sets, muscle-group load, personal records, session list. Pure CSS/SVG charts — no chart library. |
 
@@ -74,7 +75,9 @@ progression · `/exercises/[id]` curve + session log · `/routines` drafts and m
 
 API: `/api/settings` (GET/PUT/POST-verify) · `/api/sync` (GET status, POST start) ·
 `/api/workouts[/id]` · `/api/exercises[/id]` · `/api/analytics` · `/api/memory` · `/api/routines` ·
-`/api/drafts/[id]` (GET/DELETE) · `/api/drafts/[id]/push` · `/api/coach[/threadId]` · `/api/llm/models`.
+`/api/drafts/[id]` (GET/DELETE) · `/api/drafts/[id]/push` · `/api/coach[/threadId]` (GET thread, DELETE thread) ·
+`/api/coach/[threadId]/[messageId]` (GET, PATCH to rewrite a message, DELETE to drop it and everything after it) ·
+`POST /api/coach` also accepts `regenerateFrom` to re-run a stored prompt · `/api/llm/models`.
 
 ## Layout
 

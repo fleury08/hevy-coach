@@ -14,11 +14,15 @@ export function GET() {
 interface CoachRequest {
 	threadId?: string | null;
 	message?: string;
+	/** User message id to re-run; drops that message's answer and everything after it. */
+	regenerateFrom?: number | null;
 }
 
 export async function POST({ request }: { request: Request }) {
 	const body = await readJson<CoachRequest>(request);
 	if (!body?.message?.trim()) return badRequest('message is required');
+	if (body.regenerateFrom !== null && body.regenerateFrom !== undefined && !Number.isInteger(body.regenerateFrom))
+		return badRequest('regenerateFrom must be a message id');
 	const message = body.message.trim();
 	if (message.length > 4000) return badRequest('message is too long (max 4000 chars)');
 
@@ -44,6 +48,7 @@ export async function POST({ request }: { request: Request }) {
 				for await (const event of runCoach({
 					threadId: body.threadId ?? null,
 					message,
+					regenerateFrom: body.regenerateFrom ?? null,
 					signal: abort.signal
 				})) {
 					send(event);

@@ -1,4 +1,4 @@
-<!-- [AI ASSISTED CODE] Streaming coach conversation with tool activity and inline routine drafts. -->
+<!-- [AI ASSISTED CODE] Streaming coach conversation with tool activity, inline routine drafts and per-message edit / resend / delete. -->
 <script lang="ts">
 	import DraftCard, { type Draft } from './DraftCard.svelte';
 	import { renderMarkdown } from '#lib/markdown.js';
@@ -9,6 +9,8 @@
 		summary: string;
 	}
 	interface Msg {
+		/** SQLite row id once the turn is persisted; null while it only exists in the browser. */
+		id: number | null;
 		role: 'user' | 'assistant';
 		text: string;
 		tools: ToolNote[];
@@ -21,6 +23,14 @@
 		updated_at: string;
 		messageCount: number;
 	}
+	interface StoredMessage {
+		id: number;
+		/** The mirror also stores `tool` rows; they are filtered out before rendering. */
+		role: 'user' | 'assistant' | 'tool';
+		content: string | null;
+	}
+
+	type UserOrAssistant = StoredMessage & { role: 'user' | 'assistant' };
 
 	let { model = 'model' }: { model?: string } = $props();
 
@@ -34,6 +44,9 @@
 	let usage = $state<{ prompt_tokens: number; completion_tokens: number } | null>(null);
 	let showThreads = $state(false);
 	let scroller: HTMLElement | undefined = $state();
+	/** Index of the message being rewritten, plus the text in the editor. */
+	let editingIndex = $state<number | null>(null);
+	let draftText = $state('');
 
 	const starters = [
 		'Plan my next week from what I have actually logged.',
@@ -42,6 +55,11 @@
 		'My squat has stalled — diagnose it from the last 8 sessions.',
 		'Rebalance my weekly sets across push, pull and legs.'
 	];
+
+	const actionBtn =
+		'rounded px-1.5 py-0.5 text-[11px] text-fg-faint transition-colors hover:text-fg disabled:cursor-not-allowed disabled:opacity-30';
+	const editorBtn =
+		'rounded border border-line px-2 py-1 text-[11px] text-fg-dim transition-colors hover:border-accent hover:text-accent';
 
 	let contentLen = $derived(
 		messages.reduce((n, m) => n + m.text.length + m.tools.length, 0)
@@ -73,6 +91,16 @@
 		if (preset && !input) input = preset;
 	});
 
+	function toMsg(m: UserOrAssistant): Msg {
+		return { id: m.id, role: m.role, text: m.content ?? '', tools: [], drafts: [], streaming: false };
+	}
+
+	function visible(stored: StoredMessage[]): UserOrAssistant[] {
+		return stored.filter(
+			(m): m is UserOrAssistant => Boolean(m.content) && m.role !== 'tool'
+		);
+	}
+
 	async function openThread(id: string) {
 		try {
 			const res = await fetch(`/api/coach/${id}`);
@@ -82,15 +110,8 @@
 			}
 			const body = await res.json();
 			activeId = id;
-			messages = (body.messages ?? [])
-				.filter((m: { role: string; content: string | null }) => m.content && m.role !== 'tool')
-				.map((m: { role: 'user' | 'assistant'; content: string }) => ({
-					role: m.role,
-					text: m.content,
-					tools: [],
-					drafts: [],
-					streaming: false
-				}));
+			editingIndex = null;
+			messages = visible(body.messages ?? []).map(toMsg);
 			error = null;
 			showThreads = false;
 		} catch (err) {
@@ -101,6 +122,7 @@
 	function newThread() {
 		activeId = null;
 		messages = [];
+		editingIndex = null;
 		error = null;
 		usage = null;
 		statusNote = null;
@@ -112,30 +134,40 @@
 		await loadThreads();
 	}
 
-	async function send(preset?: string) {
-		const text = (preset ?? input).trim();
-		if (!text || sending) return;
-		input = '';
-		error = null;
-		usage = null;
-		statusNote = null;
+	/**
+	 * Puts row ids onto the transcript. Local messages and stored messages are in the same order,
+	 * so ids can be matched by position; anything else (tools, drafts) stays as streamed.
+	 */
+	async function syncIds() {
+		if (!activeId) return;
+		try {
+			const res = await fetch(`/api/coach/${activeId}`);
+			if (!res.ok) return;
+			const body = await res.json();
+			const stored = visible(body.messages ?? []);
+			if (stored.length !== messages.length) return;
+			messages = messages.map((m, i) => ({ ...m, id: stored[i].id }));
+		} catch {
+			/* non-fatal */
+		}
+	}
 
-		messages.push({ role: 'user', text, tools: [], drafts: [], streaming: false });
-		messages.push({ role: 'assistant', text: '', tools: [], drafts: [], streaming: true });
-		const current = messages[messages.length - 1];
-		sending = true;
-
+	/** Runs one coach turn against the NDJSON stream and fills the placeholder message. */
+	async function streamTurn(
+		payload: { threadId: string | null; message: string; regenerateFrom?: number },
+		current: Msg
+	) {
 		try {
 			const res = await fetch('/api/coach', {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ threadId: activeId, message: text })
+				body: JSON.stringify(payload)
 			});
 
 			if (!res.ok) {
 				const body = await res.json().catch(() => ({}));
 				error = body.error ?? `Coach request failed (${res.status})`;
-				messages.pop();
+				messages.pop(); // the placeholder is always the last message while `sending` is true
 				return;
 			}
 			if (!res.body) {
@@ -166,7 +198,10 @@
 						current.tools.push({ name: ev.name as string, summary: ev.summary as string });
 					else if (ev.type === 'draft') current.drafts.push(ev.draft as Draft);
 					else if (ev.type === 'usage')
-						usage = { prompt_tokens: ev.prompt_tokens as number, completion_tokens: ev.completion_tokens as number };
+						usage = {
+							prompt_tokens: ev.prompt_tokens as number,
+							completion_tokens: ev.completion_tokens as number
+						};
 					else if (ev.type === 'status') statusNote = ev.text as string;
 					else if (ev.type === 'error') error = ev.message as string;
 					else if (ev.type === 'done') activeId = ev.threadId as string;
@@ -179,7 +214,117 @@
 			current.streaming = false;
 			sending = false;
 			void loadThreads();
+			void syncIds();
 		}
+	}
+
+	async function send(preset?: string) {
+		const text = (preset ?? input).trim();
+		if (!text || sending) return;
+		input = '';
+		error = null;
+		usage = null;
+		statusNote = null;
+		editingIndex = null;
+
+		messages.push({ id: null, role: 'user', text, tools: [], drafts: [], streaming: false });
+		const placeholder: Msg = { id: null, role: 'assistant', text: '', tools: [], drafts: [], streaming: true };
+		messages.push(placeholder);
+		const current = messages[messages.length - 1];
+		sending = true;
+
+		await streamTurn({ threadId: activeId, message: text }, current);
+	}
+
+	function startEdit(index: number) {
+		if (sending) return;
+		editingIndex = index;
+		draftText = messages[index].text;
+	}
+
+	function cancelEdit() {
+		editingIndex = null;
+		draftText = '';
+	}
+
+	async function saveEdit(index: number, rerun = false) {
+		const msg = messages[index];
+		const text = draftText.trim();
+		if (!msg || !text) return;
+
+		if (msg.id !== null && activeId) {
+			const res = await fetch(`/api/coach/${activeId}/${msg.id}`, {
+				method: 'PATCH',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ content: text })
+			});
+			if (!res.ok) {
+				const body = await res.json().catch(() => ({}));
+				error = body.error ?? `Could not save the message (${res.status})`;
+				return;
+			}
+		}
+		msg.text = text;
+		editingIndex = null;
+		draftText = '';
+		if (rerun && msg.role === 'user') await regenerateFrom(index);
+	}
+
+	/** Drops the answer that follows this user message and asks the coach again. */
+	async function regenerateFrom(index: number) {
+		const msg = messages[index];
+		if (!msg || msg.role !== 'user' || sending) return;
+		if (msg.id === null || !activeId) {
+			error = 'That message is not saved yet — send a message first.';
+			return;
+		}
+
+		editingIndex = null;
+		error = null;
+		usage = null;
+		statusNote = null;
+		messages = messages.slice(0, index + 1);
+		const placeholder: Msg = {
+			id: null,
+			role: 'assistant',
+			text: '',
+			tools: [],
+			drafts: [],
+			streaming: true
+		};
+		messages.push(placeholder);
+		const current = messages[messages.length - 1];
+		sending = true;
+
+		await streamTurn(
+			{ threadId: activeId, message: msg.text, regenerateFrom: msg.id },
+			current
+		);
+	}
+
+	/** Re-runs the prompt that produced this answer. */
+	function regenerateAnswer(index: number) {
+		for (let i = index - 1; i >= 0; i -= 1) {
+			if (messages[i].role === 'user') return regenerateFrom(i);
+		}
+		error = 'No prompt before that answer to re-run.';
+	}
+
+	/** Removes the message and everything after it, server-side too. */
+	async function removeMessage(index: number) {
+		const msg = messages[index];
+		if (!msg || sending) return;
+		if (msg.id !== null && activeId) {
+			const res = await fetch(`/api/coach/${activeId}/${msg.id}`, { method: 'DELETE' });
+			if (!res.ok) {
+				const body = await res.json().catch(() => ({}));
+				error = body.error ?? `Could not delete the message (${res.status})`;
+				return;
+			}
+		}
+		messages = messages.slice(0, index);
+		editingIndex = null;
+		await loadThreads();
 	}
 
 	function onKeydown(event: KeyboardEvent) {
@@ -233,40 +378,101 @@
 							</button>
 						{/each}
 					</div>
+					<p class="text-[11px] text-fg-faint">
+						Hover a message to edit it, resend it, or delete everything after it.
+					</p>
 				</div>
 			{/if}
 
 			{#each messages as msg, i (i)}
 				<div class={msg.role === 'user' ? 'flex justify-end' : ''}>
-					<div
-						class="max-w-full rounded-lg px-3 py-2.5 {msg.role === 'user'
-							? 'bg-ink-3 max-w-[85%]'
-							: 'bg-ink border border-line'}"
-					>
-						{#if msg.tools.length}
-							<div class="mb-2 flex flex-wrap gap-1.5 border-b border-line pb-2">
-								{#each msg.tools as t, j (j)}
-									<span class="rounded border border-line-2 bg-ink-3 px-1.5 py-0.5 font-mono text-[10px] text-fg-faint" title={t.name}>
-										{t.name} · {t.summary}
+					<div class="group {msg.role === 'user' ? 'max-w-[85%]' : 'w-full'}">
+						{#if editingIndex === i}
+							<div class="rounded-lg border border-accent/40 bg-ink-3 px-3 py-2.5">
+								<textarea
+									bind:value={draftText}
+									rows="4"
+									class="w-full resize-none rounded-md border border-line bg-ink px-2.5 py-2 text-[13px] text-fg outline-none focus:border-line-2"
+								></textarea>
+								<div class="mt-2 flex flex-wrap items-center gap-1.5">
+									<button onclick={() => saveEdit(i)} class={editorBtn}>Save</button>
+									{#if msg.role === 'user'}
+										<button onclick={() => saveEdit(i, true)} class={editorBtn}>Save &amp; resend</button>
+									{/if}
+									<button onclick={cancelEdit} class={editorBtn}>Cancel</button>
+									<span class="text-[10px] text-fg-faint">
+										{msg.role === 'user'
+											? 'Resending drops this answer and everything after it.'
+											: 'Edits the record only — nothing is re-asked.'}
 									</span>
-								{/each}
+								</div>
 							</div>
-						{/if}
+						{:else}
+							<div
+								class="rounded-lg px-3 py-2.5 {msg.role === 'user' ? 'bg-ink-3' : 'bg-ink border border-line'}"
+							>
+								{#if msg.tools.length}
+									<div class="mb-2 flex flex-wrap gap-1.5 border-b border-line pb-2">
+										{#each msg.tools as t, j (j)}
+											<span
+												class="rounded border border-line-2 bg-ink-3 px-1.5 py-0.5 font-mono text-[10px] text-fg-faint"
+												title={t.name}
+											>
+												{t.name} · {t.summary}
+											</span>
+										{/each}
+									</div>
+								{/if}
 
-						<div class="prose-coach text-[13px] text-fg">
-							{@html renderMarkdown(msg.text)}
-							{#if msg.streaming && !msg.text}
-								<span class="text-fg-faint">thinking…</span>
-							{:else if msg.streaming}
-								<span class="ml-0.5 inline-block h-3 w-1.5 animate-pulse bg-accent align-middle"></span>
-							{/if}
-						</div>
+								<div class="prose-coach text-[13px] text-fg">
+									{@html renderMarkdown(msg.text)}
+									{#if msg.streaming && !msg.text}
+										<span class="text-fg-faint">thinking…</span>
+									{:else if msg.streaming}
+										<span class="ml-0.5 inline-block h-3 w-1.5 animate-pulse bg-accent align-middle"></span>
+									{/if}
+								</div>
 
-						{#if msg.drafts.length}
-							<div class="mt-3 space-y-3">
-								{#each msg.drafts as d (d.id)}
-									<DraftCard draft={d} />
-								{/each}
+								{#if msg.drafts.length}
+									<div class="mt-3 space-y-3">
+										{#each msg.drafts as d (d.id)}
+											<DraftCard draft={d} />
+										{/each}
+									</div>
+								{/if}
+							</div>
+
+							<div
+								class="mt-1 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 {msg.role ===
+								'user'
+									? 'justify-end'
+									: ''} {msg.streaming || sending ? 'pointer-events-none opacity-0' : ''}"
+							>
+								<button onclick={() => startEdit(i)} class={actionBtn} title="Edit this message">✎ Edit</button>
+								{#if msg.role === 'user'}
+									<button
+										onclick={() => regenerateFrom(i)}
+										class={actionBtn}
+										title="Drop this answer and ask again"
+									>
+										↻ Resend
+									</button>
+								{:else}
+									<button
+										onclick={() => regenerateAnswer(i)}
+										class={actionBtn}
+										title="Re-run the prompt that produced this answer"
+									>
+										↻ Regenerate
+									</button>
+								{/if}
+								<button
+									onclick={() => removeMessage(i)}
+									class={actionBtn}
+									title="Delete this message and everything after it"
+								>
+									✕ Delete
+								</button>
 							</div>
 						{/if}
 					</div>

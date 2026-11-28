@@ -104,6 +104,65 @@ export function deleteThread(id: string): void {
 	getDb().prepare('DELETE FROM coach_threads WHERE id = ?').run(id);
 }
 
+/** Reads one message, scoped to its thread so an id from another thread is useless. */
+export function getMessage(threadId: string, messageId: number): StoredMessage | null {
+	const row = getDb()
+		.prepare(
+			'SELECT id, role, content, tool_name, created_at FROM coach_messages WHERE thread_id = ? AND id = ?'
+		)
+		.get(threadId, messageId) as StoredMessage | undefined;
+	return row ?? null;
+}
+
+/**
+ * Rewrites a message. Editing the first user message renames the thread, otherwise the sidebar
+ * keeps showing a title that no longer exists in the transcript.
+ */
+export function editMessage(threadId: string, messageId: number, content: string): StoredMessage | null {
+	const message = getMessage(threadId, messageId);
+	if (!message) return null;
+	const now = new Date().toISOString();
+	getDb().prepare('UPDATE coach_messages SET content = ? WHERE id = ?').run(content, messageId);
+	if (message.role === 'user') {
+		const first = getDb()
+			.prepare(
+				`SELECT id FROM coach_messages WHERE thread_id = ? AND role = 'user' ORDER BY id ASC LIMIT 1`
+			)
+			.get(threadId) as { id: number } | undefined;
+		if (first?.id === messageId) {
+			getDb()
+				.prepare('UPDATE coach_threads SET title = ?, updated_at = ? WHERE id = ?')
+				.run(content.slice(0, 60) || 'New conversation', now, threadId);
+		}
+	}
+	getDb().prepare('UPDATE coach_threads SET updated_at = ? WHERE id = ?').run(now, threadId);
+	return getMessage(threadId, messageId);
+}
+
+/** Deletes a message and everything after it — the conversation branches from there. */
+export function deleteFromMessage(threadId: string, messageId: number): number {
+	if (!getMessage(threadId, messageId)) return 0;
+	const { changes } = getDb()
+		.prepare('DELETE FROM coach_messages WHERE thread_id = ? AND id >= ?')
+		.run(threadId, messageId);
+	getDb()
+		.prepare('UPDATE coach_threads SET updated_at = ? WHERE id = ?')
+		.run(new Date().toISOString(), threadId);
+	return changes;
+}
+
+/** Keeps a message and drops everything after it. This is what "resend" does before re-running. */
+export function truncateAfter(threadId: string, messageId: number): number {
+	if (!getMessage(threadId, messageId)) return 0;
+	const { changes } = getDb()
+		.prepare('DELETE FROM coach_messages WHERE thread_id = ? AND id > ?')
+		.run(threadId, messageId);
+	getDb()
+		.prepare('UPDATE coach_threads SET updated_at = ? WHERE id = ?')
+		.run(new Date().toISOString(), threadId);
+	return changes;
+}
+
 // ---------- tools ----------
 
 const TOOLS: ToolSpec[] = [
@@ -475,13 +534,28 @@ export function systemPrompt(): string {
 export interface CoachOptions {
 	threadId?: string | null;
 	message: string;
+	/**
+	 * Id of an existing user message to re-run. Nothing is appended: that message is kept (and
+	 * rewritten if `message` differs), everything after it is dropped, and the turn is regenerated.
+	 */
+	regenerateFrom?: number | null;
 	signal?: AbortSignal;
 }
 
 export async function* runCoach(opts: CoachOptions): AsyncGenerator<CoachEvent> {
 	const cfg = llmConfig();
 	const threadId = ensureThread(opts.threadId ?? null, opts.message);
-	addMessage(threadId, 'user', opts.message);
+
+	const text = opts.message.trim();
+	if (opts.regenerateFrom !== null && opts.regenerateFrom !== undefined) {
+		const target = getMessage(threadId, opts.regenerateFrom);
+		if (!target || target.role !== 'user')
+			throw new Error('Cannot re-run the conversation from that message.');
+		if (text && text !== target.content) editMessage(threadId, opts.regenerateFrom, text);
+		truncateAfter(threadId, opts.regenerateFrom);
+	} else {
+		addMessage(threadId, 'user', text);
+	}
 
 	const history = listMessages(threadId).filter((m) => m.role === 'user' || (m.role === 'assistant' && m.content));
 	const textHistory = (): ChatMessage[] =>
