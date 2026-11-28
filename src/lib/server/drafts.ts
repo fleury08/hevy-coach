@@ -1,0 +1,212 @@
+// [AI ASSISTED CODE]
+// Routine drafts: the coach proposes, the human approves, only then do we write to Hevy.
+import { randomUUID } from 'node:crypto';
+import { getDb } from './db.js';
+import * as hevy from './hevy.js';
+import type { HevyCreateRoutineBody, HevyCreateRoutineExercise, SetType } from '#lib/types.js';
+
+export interface DraftSet {
+	type?: SetType;
+	weight_kg?: number | null;
+	reps?: number | null;
+	rep_range?: { start: number; end: number } | null;
+	rest_seconds?: number | null;
+	notes?: string | null;
+	distance_meters?: number | null;
+	duration_seconds?: number | null;
+}
+
+export interface DraftExercise {
+	exercise_template_id: string;
+	title?: string;
+	sets?: DraftSet[];
+	rest_seconds?: number | null;
+	notes?: string | null;
+	superset_id?: number | null;
+}
+
+export interface DraftInput {
+	title: string;
+	exercises: DraftExercise[];
+	rationale?: string;
+	folder_id?: number | null;
+}
+
+export interface DraftRow {
+	id: string;
+	title: string;
+	status: 'pending' | 'pushed' | 'discarded';
+	rationale: string | null;
+	hevy_routine_id: string | null;
+	created_at: string;
+	pushed_at: string | null;
+	payload: DraftInput;
+}
+
+export interface ValidationIssue {
+	exercise_template_id: string;
+	message: string;
+}
+
+/** Rejects unknown template ids so the model can search the library instead of inventing them. */
+export function validateDraft(input: DraftInput): ValidationIssue[] {
+	const issues: ValidationIssue[] = [];
+	if (!input.title?.trim()) issues.push({ exercise_template_id: '', message: 'title is required' });
+	if (!Array.isArray(input.exercises) || input.exercises.length === 0)
+		issues.push({ exercise_template_id: '', message: 'at least one exercise is required' });
+
+	const db = getDb();
+	const lookup = db.prepare('SELECT id, title FROM exercise_templates WHERE id = ?');
+	for (const ex of input.exercises ?? []) {
+		if (!ex?.exercise_template_id) {
+			issues.push({ exercise_template_id: '', message: 'exercise is missing exercise_template_id' });
+			continue;
+		}
+		const row = lookup.get(ex.exercise_template_id) as { id: string; title: string } | undefined;
+		if (!row) {
+			issues.push({
+				exercise_template_id: ex.exercise_template_id,
+				message: `unknown exercise_template_id "${ex.exercise_template_id}" — call search_exercises first and use an id from its result`
+			});
+			continue;
+		}
+		if (!ex.title) ex.title = row.title;
+		const sets = ex.sets ?? [];
+		if (sets.length === 0)
+			issues.push({ exercise_template_id: ex.exercise_template_id, message: `${row.title} has no sets` });
+		for (const s of sets) {
+			const hasReps = s.reps !== null && s.reps !== undefined;
+			const hasRange = s.rep_range && s.rep_range.start >= 1;
+			const hasDuration = s.duration_seconds !== null && s.duration_seconds !== undefined;
+			const hasDistance = s.distance_meters !== null && s.distance_meters !== undefined;
+			if (!hasReps && !hasRange && !hasDuration && !hasDistance) {
+				issues.push({
+					exercise_template_id: ex.exercise_template_id,
+					message: `${row.title}: every set needs reps, rep_range, duration_seconds or distance_meters`
+				});
+				break;
+			}
+		}
+	}
+	return issues;
+}
+
+export function createDraft(input: DraftInput, threadId: string | null): { draft: DraftRow | null; issues: ValidationIssue[] } {
+	const issues = validateDraft(input);
+	if (issues.length) return { draft: null, issues };
+	const db = getDb();
+	const id = randomUUID();
+	const now = new Date().toISOString();
+	db.prepare(
+		`INSERT INTO routine_drafts (id, thread_id, title, payload, rationale, status, created_at)
+		 VALUES (?, ?, ?, ?, ?, 'pending', ?)`
+	).run(id, threadId, input.title.trim(), JSON.stringify(input), input.rationale ?? null, now);
+	return { draft: getDraft(id) as DraftRow, issues: [] };
+}
+
+export function getDraft(id: string): DraftRow | null {
+	const row = getDb()
+		.prepare(
+			`SELECT id, title, status, rationale, hevy_routine_id, created_at, pushed_at, payload
+			 FROM routine_drafts WHERE id = ?`
+		)
+		.get(id) as
+		| {
+				id: string;
+				title: string;
+				status: 'pending' | 'pushed' | 'discarded';
+				rationale: string | null;
+				hevy_routine_id: string | null;
+				created_at: string;
+				pushed_at: string | null;
+				payload: string;
+		  }
+		| undefined;
+	if (!row) return null;
+	let payload: DraftInput;
+	try {
+		payload = JSON.parse(row.payload) as DraftInput;
+	} catch {
+		payload = { title: row.title, exercises: [] };
+	}
+	return { ...row, payload };
+}
+
+export function listDrafts(limit = 30): DraftRow[] {
+	const rows = getDb()
+		.prepare(
+			`SELECT id, title, status, rationale, hevy_routine_id, created_at, pushed_at, payload
+			 FROM routine_drafts ORDER BY created_at DESC LIMIT ?`
+		)
+		.all(limit) as Array<{
+		id: string;
+		title: string;
+		status: 'pending' | 'pushed' | 'discarded';
+		rationale: string | null;
+		hevy_routine_id: string | null;
+		created_at: string;
+		pushed_at: string | null;
+		payload: string;
+	}>;
+	return rows.map((r) => {
+		let payload: DraftInput;
+		try {
+			payload = JSON.parse(r.payload) as DraftInput;
+		} catch {
+			payload = { title: r.title, exercises: [] };
+		}
+		return { ...r, payload };
+	});
+}
+
+export function discardDraft(id: string): boolean {
+	const res = getDb()
+		.prepare(`UPDATE routine_drafts SET status = 'discarded' WHERE id = ? AND status != 'pushed'`)
+		.run(id);
+	return res.changes > 0;
+}
+
+function toHevyBody(input: DraftInput): HevyCreateRoutineBody {
+	const exercises: HevyCreateRoutineExercise[] = (input.exercises ?? []).map((ex) => ({
+		exercise_template_id: ex.exercise_template_id,
+		superset_id: ex.superset_id ?? null,
+		rest_seconds: ex.rest_seconds ?? null,
+		notes: ex.notes ?? null,
+		sets: (ex.sets ?? []).map((s) => ({
+			type: s.type ?? 'normal',
+			weight_kg: s.weight_kg ?? null,
+			reps: s.reps ?? null,
+			rep_range: s.rep_range ?? null,
+			distance_meters: s.distance_meters ?? null,
+			duration_seconds: s.duration_seconds ?? null,
+			custom_metric: null
+		}))
+	}));
+	return {
+		routine: {
+			title: input.title,
+			folder_id: input.folder_id ?? null,
+			notes: input.rationale ?? undefined,
+			exercises
+		}
+	};
+}
+
+/** Writes the draft into the user's Hevy account and records the resulting routine id. */
+export async function pushDraftToHevy(id: string): Promise<{ routineId: string; title: string }> {
+	const draft = getDraft(id);
+	if (!draft) throw new Error('Draft not found.');
+	if (draft.status === 'pushed')
+		return { routineId: draft.hevy_routine_id as string, title: draft.title };
+
+	const issues = validateDraft(draft.payload);
+	if (issues.length) throw new Error(`Draft is invalid: ${issues.map((i) => i.message).join('; ')}`);
+
+	const created = await hevy.createRoutine(toHevyBody(draft.payload));
+	getDb()
+		.prepare(
+			`UPDATE routine_drafts SET status = 'pushed', hevy_routine_id = ?, pushed_at = ? WHERE id = ?`
+		)
+		.run(created.routine.id, new Date().toISOString(), id);
+	return { routineId: created.routine.id, title: created.routine.title };
+}
