@@ -27,6 +27,16 @@
 	}
 </script>
 
+<!-- [AI - BEGIN] The coach already warns about a stale mirror; make it visible to the user too. -->
+{#if data.staleDays !== null && data.staleDays > 1}
+	<div class="mb-4 rounded-md border border-warn/40 bg-warn/10 px-3 py-2 text-[12px] text-warn">
+		Mirror is {data.staleDays} day{data.staleDays === 1 ? '' : 's'} stale
+		{data.lastSync ? `(last sync {data.lastSync.slice(0, 10)})` : ''} — press
+		<span class="font-semibold">Update</span> in the top bar to refresh before asking the coach for numbers.
+	</div>
+{/if}
+<!-- [AI - END] -->
+
 {#if empty}
 	<section class="rounded-lg border border-line bg-ink-2 p-6">
 		<h1 class="text-xl font-semibold tracking-tight">No workouts mirrored yet</h1>

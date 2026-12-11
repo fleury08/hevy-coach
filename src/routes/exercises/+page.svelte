@@ -34,6 +34,20 @@
 	let searching = $state(false);
 	let mode = $state<'summary' | 'search'>('summary');
 
+	// [AI - BEGIN] Live search: query/muscle changes refetch after a short debounce.
+	let firstSearchRun = true;
+	$effect(() => {
+		void q;
+		void muscle;
+		if (firstSearchRun) {
+			firstSearchRun = false;
+			return;
+		}
+		const t = setTimeout(() => void runSearch(), 300);
+		return () => clearTimeout(t);
+	});
+	// [AI - END]
+
 	async function runSearch() {
 		searching = true;
 		try {
@@ -81,7 +95,6 @@
 	/>
 	<select
 		bind:value={muscle}
-		onchange={() => runSearch()}
 		class="rounded-md border border-line bg-ink-2 px-2.5 py-2 text-[13px] text-fg-dim outline-none focus:border-line-2"
 	>
 		<option value="">All muscles</option>
@@ -89,12 +102,11 @@
 			<option value={m}>{m}</option>
 		{/each}
 	</select>
-	<button
-		onclick={() => runSearch()}
-		class="rounded-md bg-accent px-3 py-2 text-[12px] font-semibold text-ink transition-colors hover:bg-accent-dim"
-	>
-		{searching ? 'Searching…' : 'Search'}
-	</button>
+	<!-- [AI - BEGIN] search runs live (debounced) — Enter still applies immediately -->
+	{#if searching}
+		<span class="text-[11px] text-fg-faint">Searching…</span>
+	{/if}
+	<!-- [AI - END] -->
 	<span class="text-[12px] text-fg-faint">
 		{mode === 'search' ? 'library match' : 'trained exercises'} · {items.length}
 	</span>

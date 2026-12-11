@@ -23,6 +23,7 @@
 		status: 'pending' | 'pushed' | 'discarded';
 		rationale: string | null;
 		hevy_routine_id: string | null;
+		hidden?: boolean;
 		created_at: string;
 		payload: { title: string; exercises: DraftExercise[] };
 	}
@@ -32,19 +33,30 @@
 	let {
 		draft,
 		compact = false,
-		onchange = null
+		onchange = null,
+		// [AI - BEGIN] Housekeeping callbacks for the already-decided ("earlier") drafts.
+		onhide = null,
+		onremove = null
+		// [AI - END]
 	}: {
 		draft: Draft;
 		compact?: boolean;
 		onchange?: ((draft: Draft) => void) | null;
+		// [AI - BEGIN]
+		onhide?: ((draft: Draft) => void) | null;
+		onremove?: ((draft: Draft) => void) | null;
+		// [AI - END]
 	} = $props();
 
 	let busy = $state(false);
 	let error = $state<string | null>(null);
 	// Props are read-only in runes mode, so push/discard results live in local override state.
-	let override = $state<{ status: Draft['status']; hevyId: string | null } | null>(null);
+	let override = $state<
+		{ status?: Draft['status']; hevyId?: string | null; hidden?: boolean } | null
+	>(null);
 	let status = $derived(override?.status ?? draft.status);
 	let hevyRoutineId = $derived(override?.hevyId ?? draft.hevy_routine_id);
+	let hidden = $derived(override?.hidden ?? draft.hidden === true);
 	let badgeClass = $derived(
 		status === 'pending'
 			? 'bg-accent/15 text-accent'
@@ -91,16 +103,93 @@
 
 	async function discard() {
 		busy = true;
+		error = null;
 		try {
-			const res = await fetch(`/api/drafts/${draft.id}`, { method: 'DELETE' });
+			const res = await fetch(`/api/drafts/${draft.id}/discard`, { method: 'POST' });
 			if (res.ok) {
 				override = { status: 'discarded', hevyId: draft.hevy_routine_id };
 				onchange?.({ ...draft, status: 'discarded' });
 			} else error = (await res.json().catch(() => ({})))?.error ?? 'Could not discard.';
+		} catch (err) {
+			error = err instanceof Error ? err.message : String(err);
 		} finally {
 			busy = false;
 		}
 	}
+
+	// [AI - BEGIN]
+	/** Hiding keeps the draft in the database but takes it out of the Routines lists. */
+	async function toggleHidden() {
+		busy = true;
+		error = null;
+		try {
+			const res = await fetch(`/api/drafts/${draft.id}`, {
+				method: 'PATCH',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ hidden: !hidden })
+			});
+			if (!res.ok) {
+				error = (await res.json().catch(() => ({})))?.error ?? 'Could not change visibility.';
+				return;
+			}
+			override = { ...(override ?? {}), hidden: !hidden };
+			onhide?.({ ...draft, hidden: !hidden });
+		} catch (err) {
+			error = err instanceof Error ? err.message : String(err);
+		} finally {
+			busy = false;
+		}
+	}
+
+	let confirmRemove = $state(false);
+	// [AI - BEGIN]
+	// Soft delete: the confirmed click only starts a countdown — the hard DELETE fires
+	// after REMOVE_DELAY_MS unless Undo is pressed, so a removal is never instant.
+	const REMOVE_DELAY_MS = 5000;
+	let removing = $state(false);
+	let removeTimer: ReturnType<typeof setTimeout> | null = null;
+
+	async function hardRemove() {
+		busy = true;
+		error = null;
+		try {
+			const res = await fetch(`/api/drafts/${draft.id}`, { method: 'DELETE' });
+			if (!res.ok) {
+				error = (await res.json().catch(() => ({})))?.error ?? 'Could not remove.';
+				removing = false;
+				return;
+			}
+			onremove?.(draft);
+		} catch (err) {
+			error = err instanceof Error ? err.message : String(err);
+			removing = false;
+		} finally {
+			busy = false;
+		}
+	}
+
+	/** Deletes the local draft row. Needs a second click, then a 5 s undo window. */
+	function remove() {
+		if (removing) return;
+		if (!confirmRemove) {
+			confirmRemove = true;
+			return;
+		}
+		confirmRemove = false;
+		removing = true;
+		removeTimer = setTimeout(() => void hardRemove(), REMOVE_DELAY_MS);
+	}
+
+	function undoRemove() {
+		if (removeTimer) clearTimeout(removeTimer);
+		removeTimer = null;
+		removing = false;
+	}
+
+	$effect(() => () => {
+		if (removeTimer) clearTimeout(removeTimer);
+	});
+	// [AI - END]
 </script>
 
 <article class="rounded-lg border border-line bg-ink-2 p-3">
@@ -115,9 +204,18 @@
 		</div>
 		<!-- Alpha-tinted utilities cannot be written as `class:bg-accent/15` (the slash breaks the
 		     directive name), so the badge classes are assembled here instead. -->
-		<span class="rounded px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide {badgeClass}">
-			{status}
-		</span>
+		<div class="flex items-center gap-1.5">
+			<span class="rounded px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide {badgeClass}">
+				{status}
+			</span>
+			<!-- [AI - BEGIN] -->
+			{#if hidden}
+				<span class="rounded bg-line px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-fg-faint">
+					hidden
+				</span>
+			{/if}
+			<!-- [AI - END] -->
+		</div>
 	</div>
 
 	{#if draft.rationale && !compact}
@@ -169,4 +267,50 @@
 			 Saved in Hevy{hevyRoutineId ? ` · routine ${hevyRoutineId.slice(0, 8)}` : ''}
 		</p>
 	{/if}
+
+	<!-- [AI - BEGIN]
+	     Housekeeping for already-decided drafts: Hide keeps the record but takes it out of the
+	     lists, Remove deletes the local row after a short undo window (a routine pushed to
+	     Hevy stays in the account either way). -->
+	{#if compact}
+		<div class="mt-2.5 flex flex-wrap items-center gap-2 border-t border-line pt-2">
+			<button
+				onclick={toggleHidden}
+				disabled={busy}
+				class="rounded-md border border-line px-2.5 py-1 text-[11px] text-fg-dim transition-colors hover:border-line-2 hover:text-fg disabled:opacity-50"
+			>
+				{hidden ? 'Unhide' : 'Hide'}
+			</button>
+			<!-- [AI - BEGIN] Undo appears during the 5 s window before the hard delete fires. -->
+			{#if removing}
+				<button
+					onclick={undoRemove}
+					class="rounded-md border border-accent/50 bg-accent/10 px-2.5 py-1 text-[11px] font-semibold text-accent transition-colors hover:bg-accent/20"
+				>
+					Undo
+				</button>
+			{:else}
+				<button
+					onclick={remove}
+					disabled={busy}
+					class="rounded-md border {confirmRemove ? 'border-bad/60 text-bad' : 'border-line text-fg-dim'} px-2.5 py-1 text-[11px] transition-colors hover:border-line-2 hover:text-fg disabled:opacity-50"
+				>
+					{confirmRemove ? 'Remove for good?' : 'Remove'}
+				</button>
+			{/if}
+			<!-- [AI - END] -->
+			<span class="text-[10px] text-fg-faint">
+				<!-- [AI - BEGIN] -->
+				{removing
+					? 'Removing from this app… Hevy keeps routines you already pushed.'
+					: confirmRemove
+						? 'Hevy keeps routines you already pushed.'
+						: hidden
+							? 'Hidden — kept for history'
+							: ''}
+				<!-- [AI - END] -->
+			</span>
+		</div>
+	{/if}
+	<!-- [AI - END] -->
 </article>

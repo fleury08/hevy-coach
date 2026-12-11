@@ -31,6 +31,14 @@
 	let total = $state<number>(data.page.total);
 	let q = $state('');
 	let muscle = $state('');
+	// [AI - BEGIN]
+	// svelte-ignore state_referenced_locally
+	let days = $state<string>(data.days ?? 'all');
+
+	function sinceDate(n: number): string {
+		return new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+	}
+	// [AI - END]
 	let loading = $state(false);
 	let error = $state<string | null>(null);
 	let open = $state<string | null>(null);
@@ -44,6 +52,9 @@
 		params.set('offset', reset ? '0' : String(rows.length));
 		if (q.trim()) params.set('q', q.trim());
 		if (muscle) params.set('muscle', muscle);
+		// [AI - BEGIN] date chips ride on the existing `since` filter of /api/workouts
+		if (days !== 'all') params.set('since', sinceDate(Number(days)));
+		// [AI - END]
 		try {
 			const res = await fetch(`/api/workouts?${params}`);
 			if (!res.ok) throw new Error((await res.json()).error ?? `Request failed (${res.status})`);
@@ -77,11 +88,29 @@
 		}
 	}
 
+	// [AI - BEGIN] Live search: any filter change refetches after a short debounce.
+	let firstFilterRun = true;
+	$effect(() => {
+		void q;
+		void muscle;
+		void days;
+		if (firstFilterRun) {
+			firstFilterRun = false;
+			return;
+		}
+		const t = setTimeout(() => void applyFilters(true), 300);
+		return () => clearTimeout(t);
+	});
+	// [AI - END]
+
 	// Keep the URL in sync so a filtered view survives a reload.
 	$effect(() => {
 		const params = new URLSearchParams();
 		if (q.trim()) params.set('q', q.trim());
 		if (muscle) params.set('muscle', muscle);
+		// [AI - BEGIN]
+		if (days !== 'all') params.set('days', days);
+		// [AI - END]
 		const qs = params.toString();
 		history.replaceState(history.state, '', qs ? `/history?${qs}` : '/history');
 	});
@@ -96,7 +125,6 @@
 	/>
 	<select
 		bind:value={muscle}
-		onchange={() => applyFilters()}
 		class="rounded-md border border-line bg-ink-2 px-2.5 py-2 text-[13px] text-fg-dim outline-none focus:border-line-2"
 	>
 		<option value="">All muscles</option>
@@ -104,12 +132,20 @@
 			<option value={m}>{m}</option>
 		{/each}
 	</select>
-	<button
-		onclick={() => applyFilters()}
-		class="rounded-md bg-accent px-3 py-2 text-[12px] font-semibold text-ink transition-colors hover:bg-accent-dim"
-	>
-		Filter
-	</button>
+	<!-- [AI - BEGIN] Quick date ranges; the search box and muscle select now filter live. -->
+	<div class="flex items-center gap-1">
+		{#each [['all', 'All'], ['7', '7d'], ['30', '30d'], ['90', '90d']] as [val, label]}
+			<button
+				onclick={() => (days = val)}
+				class="rounded-md border px-2 py-1.5 text-[11px] tabular transition-colors {days === val
+					? 'border-accent/50 bg-accent/10 text-accent'
+					: 'border-line text-fg-dim hover:border-line-2 hover:text-fg'}"
+			>
+				{label}
+			</button>
+		{/each}
+	</div>
+	<!-- [AI - END] -->
 	<span class="text-[12px] text-fg-faint tabular">{total} sessions</span>
 </div>
 

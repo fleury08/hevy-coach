@@ -13,7 +13,9 @@ export function errorResponse(err: unknown): Response {
 	if (err instanceof HevyError) {
 		return json(
 			{ error: err.message, code: err.code, status: err.status },
-			{ status: err.status === 401 ? 401 : err.status === 403 ? 403 : 502 }
+			// [AI - BEGIN] any client error (401/403/409…) keeps its status; only 5xx becomes 502
+			{ status: err.status >= 400 && err.status < 500 ? err.status : 502 }
+			// [AI - END]
 		);
 	}
 	const message = err instanceof Error ? err.message : String(err);

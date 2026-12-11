@@ -7,7 +7,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { readEnv } from './env.js';
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 3;
 
 export type DB = Database.Database;
 
@@ -108,7 +108,8 @@ CREATE TABLE IF NOT EXISTS routines (
 	payload   TEXT NOT NULL,
 	updated_at TEXT,
 	created_at TEXT,
-	synced_at TEXT
+	synced_at TEXT,
+	hidden    INTEGER NOT NULL DEFAULT 0 -- local-only: hidden from the In-Hevy list, stays in Hevy
 );
 
 CREATE TABLE IF NOT EXISTS routine_folders (
@@ -154,11 +155,43 @@ CREATE TABLE IF NOT EXISTS routine_drafts (
 	rationale       TEXT,
 	status          TEXT NOT NULL DEFAULT 'pending',
 	hevy_routine_id TEXT,
+	hidden          INTEGER NOT NULL DEFAULT 0, -- kept for history, hidden from the UI lists
 	created_at      TEXT NOT NULL,
 	pushed_at       TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_drafts_status ON routine_drafts (status, created_at DESC);
 `;
+
+// [AI - BEGIN]
+// DDL only runs `CREATE TABLE IF NOT EXISTS`, so columns added later have to be ALTERed into
+// databases that already exist. Each migration is a no-op once the column is there.
+const MIGRATIONS: Array<{ version: number; apply: (db: DB) => void }> = [
+	{
+		version: 2,
+		apply: (db) => {
+			const columns = new Set(
+				(db.prepare('PRAGMA table_info(routine_drafts)').all() as Array<{ name: string }>).map(
+					(c) => c.name
+				)
+			);
+			if (!columns.has('hidden')) {
+				db.exec(`ALTER TABLE routine_drafts ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0`);
+			}
+		}
+	},
+	{
+		version: 3,
+		apply: (db) => {
+			const columns = new Set(
+				(db.prepare('PRAGMA table_info(routines)').all() as Array<{ name: string }>).map((c) => c.name)
+			);
+			if (!columns.has('hidden')) {
+				db.exec(`ALTER TABLE routines ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0`);
+			}
+		}
+	}
+];
+// [AI - END]
 
 export function getDb(): DB {
 	if (instance) return instance;
@@ -169,11 +202,18 @@ export function getDb(): DB {
 	const row = db.prepare('SELECT value FROM meta WHERE key = ?').get('schema_version') as
 		| { value: string }
 		| undefined;
-	if (!row) {
-		db.prepare('INSERT INTO meta (key, value) VALUES (?, ?)').run(
-			'schema_version',
-			String(SCHEMA_VERSION)
-		);
+	const stored = Number(row?.value ?? 0) || 0;
+
+	// [AI - BEGIN]
+	for (const migration of MIGRATIONS) {
+		if (stored < migration.version) migration.apply(db);
+	}
+	// [AI - END]
+
+	if (stored !== SCHEMA_VERSION) {
+		db.prepare(
+			'INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
+		).run('schema_version', String(SCHEMA_VERSION));
 	}
 	instance = db;
 	return db;

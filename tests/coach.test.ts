@@ -4,7 +4,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { closeDb, getDb } from '../src/lib/server/db.js';
+import { closeDb, deleteSetting, getDb, setSetting } from '../src/lib/server/db.js';
 import {
 	deleteFromMessage,
 	editMessage,
@@ -12,6 +12,8 @@ import {
 	getThread,
 	listThreads,
 	runCoach,
+	systemPrompt,
+	SYSTEM_PROMPT_BASE,
 	truncateAfter
 } from '../src/lib/server/coach.js';
 
@@ -126,5 +128,18 @@ describe('coach transcript', () => {
 		expect(editMessage(mine, foreignId, 'nope')).toBeNull();
 		expect(deleteFromMessage(mine, foreignId)).toBe(0);
 		expect(transcript(mine).map((m) => m.content)).toEqual(['Q1', 'A1']);
+	});
+
+	it('swaps the built-in prompt for a custom one saved in settings', () => {
+		expect(systemPrompt().startsWith(SYSTEM_PROMPT_BASE)).toBe(true);
+
+		setSetting('coach_prompt', 'You are a mobility-focused coach.');
+		try {
+			expect(systemPrompt().startsWith('You are a mobility-focused coach.')).toBe(true);
+		} finally {
+			deleteSetting('coach_prompt');
+		}
+		// The training memory pack is appended either way.
+		expect(systemPrompt()).toContain('# TRAINING MEMORY');
 	});
 });

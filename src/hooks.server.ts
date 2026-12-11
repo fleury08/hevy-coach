@@ -1,4 +1,8 @@
 // [AI ASSISTED CODE]
+import { redirect } from '@sveltejs/kit';
+import type { Handle } from '@sveltejs/kit/hooks';
+import { json } from '#lib/server/http.js';
+import { authEnabled, hasBearerPassword, hasValidSession } from '#lib/server/auth.js';
 import { hasHevyKey } from '#lib/server/config.js';
 import { syncProgress, runSync } from '#lib/server/sync.js';
 
@@ -21,4 +25,28 @@ export const init = async () => {
 	} catch {
 		// Never let a background refresh take the server down.
 	}
+};
+
+/**
+ * Password gate. Pages bounce to /login, API calls answer 401 so the UI can show a
+ * real message instead of rendering an empty dashboard. Assets stay open — the login
+ * page needs them.
+ *
+ * The gate keys off `event.route.id` rather than the raw pathname: route ids are already
+ * decoded, so a percent-encoded path can't slip past the allow-list.
+ */
+export const handle: Handle = async ({ event, resolve }) => {
+	if (!authEnabled()) return resolve(event);
+
+	const id = event.route.id ?? decodeURIComponent(event.url.pathname);
+	if (id === '/login' || id === '/api/login' || id === '/logout' || id.startsWith('/_app/')) return resolve(event);
+
+	const cookies = event.request.headers.get('cookie');
+	const authorization = event.request.headers.get('authorization');
+	if (hasValidSession(cookies) || hasBearerPassword(authorization)) return resolve(event);
+
+	if (id.startsWith('/api/')) return json({ error: 'Sign in required.', code: 'unauthorized' }, { status: 401 });
+
+	const next = decodeURIComponent(event.url.pathname);
+	throw redirect(303, `/login?next=${encodeURIComponent(next)}`);
 };

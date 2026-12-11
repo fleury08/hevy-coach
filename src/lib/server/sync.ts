@@ -15,6 +15,9 @@ export interface SyncReport {
 	setsWritten: number;
 	templatesWritten: number;
 	routinesWritten: number;
+	// [AI - BEGIN] routines removed locally because they no longer exist upstream
+	routinesPruned: number;
+	// [AI - END]
 	measurementsWritten: number;
 	startedAt: string;
 	finishedAt: string;
@@ -268,7 +271,21 @@ async function syncWorkoutsFull(db: DB, tz: string, onStage: (detail: string) =>
 	return { written, sets };
 }
 
-async function syncRoutines(db: DB, onStage: (detail: string) => void): Promise<number> {
+// [AI - BEGIN]
+/**
+ * Deletes mirror rows a full sync did not see upstream — i.e. routines deleted in the
+ * Hevy app, which has no events endpoint like workouts do. Only call this after every
+ * routines page was fetched successfully, so an API hiccup can't wipe the mirror.
+ */
+export function pruneRoutinesNotSeen(db: DB, syncStart: string): number {
+	return db.prepare('DELETE FROM routines WHERE synced_at IS NULL OR synced_at < ?').run(syncStart).changes;
+}
+// [AI - END]
+
+async function syncRoutines(db: DB, onStage: (detail: string) => void): Promise<{ written: number; pruned: number }> {
+	// [AI - BEGIN] Captured before paging: every row seen upstream gets synced_at >= this.
+	const syncStart = new Date().toISOString();
+	// [AI - END]
 	let page = 1;
 	let written = 0;
 	for (;;) {
@@ -297,7 +314,11 @@ async function syncRoutines(db: DB, onStage: (detail: string) => void): Promise<
 		if (page >= res.page_count) break;
 		page += 1;
 	}
-	return written;
+	// [AI - BEGIN] Routines gone upstream (deleted in the Hevy app) leave the mirror now.
+	const pruned = pruneRoutinesNotSeen(db, syncStart);
+	onStage(`${written} routines · ${pruned} pruned`);
+	return { written, pruned };
+	// [AI - END]
 }
 
 async function syncFolders(db: DB): Promise<number> {
@@ -401,6 +422,9 @@ export async function runSync(mode: 'full' | 'incremental' = 'full'): Promise<Sy
 	let setsWritten = 0;
 	let templatesWritten = 0;
 	let routinesWritten = 0;
+	// [AI - BEGIN]
+	let routinesPruned = 0;
+	// [AI - END]
 	let measurementsWritten = 0;
 	const onStage = (detail: string) => writeProgress({ detail });
 
@@ -421,7 +445,11 @@ export async function runSync(mode: 'full' | 'incremental' = 'full'): Promise<Sy
 			templatesWritten = await syncTemplates(db, onStage);
 
 			writeProgress({ stage: 'Routines', detail: '' });
-			routinesWritten = await syncRoutines(db, onStage);
+			// [AI - BEGIN]
+			const routines = await syncRoutines(db, onStage);
+			routinesWritten = routines.written;
+			routinesPruned = routines.pruned;
+			// [AI - END]
 
 			writeProgress({ stage: 'Folders', detail: '' });
 			await syncFolders(db);
@@ -454,6 +482,9 @@ export async function runSync(mode: 'full' | 'incremental' = 'full'): Promise<Sy
 		setsWritten,
 		templatesWritten,
 		routinesWritten,
+		// [AI - BEGIN]
+		routinesPruned,
+		// [AI - END]
 		measurementsWritten,
 		startedAt,
 		finishedAt,

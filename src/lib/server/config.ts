@@ -45,6 +45,8 @@ export interface PublicSettings {
 	llmKeyPresent: boolean;
 	llmKeySource: 'db' | 'env' | 'none';
 	timezone: string;
+	/** Custom coach system prompt, or null when the built-in default is in use. */
+	coachPrompt: string | null;
 }
 
 function mask(value: string | undefined): string | null {
@@ -66,7 +68,8 @@ export function publicSettings(): PublicSettings {
 		llmModel: getSetting('llm_model') ?? readEnv('LLM_MODEL') ?? 'gpt-4o-mini',
 		llmKeyPresent: Boolean(dbLlm ?? envLlm),
 		llmKeySource: dbLlm ? 'db' : envLlm ? 'env' : 'none',
-		timezone: timezone()
+		timezone: timezone(),
+		coachPrompt: getSetting('coach_prompt') ?? null
 	};
 }
 
@@ -76,6 +79,7 @@ export interface SettingsPatch {
 	llmBaseUrl?: string;
 	llmModel?: string;
 	timezone?: string;
+	coachPrompt?: string | null;
 }
 
 export function applySettingsPatch(patch: SettingsPatch): void {
@@ -90,4 +94,8 @@ export function applySettingsPatch(patch: SettingsPatch): void {
 	if (patch.llmBaseUrl !== undefined) setSetting('llm_base_url', patch.llmBaseUrl.trim());
 	if (patch.llmModel !== undefined) setSetting('llm_model', patch.llmModel.trim());
 	if (patch.timezone !== undefined) setSetting('timezone', patch.timezone.trim());
+	if (patch.coachPrompt !== undefined) {
+		if (patch.coachPrompt === null || patch.coachPrompt.trim() === '') deleteSetting('coach_prompt');
+		else setSetting('coach_prompt', patch.coachPrompt.trim());
+	}
 }

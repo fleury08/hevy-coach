@@ -11,6 +11,12 @@
 	let llmModel = $state(data.settings.llmModel);
 	// svelte-ignore state_referenced_locally
 	let tz = $state(data.settings.timezone);
+	// The coach prompt editor starts with the effective prompt: the custom one if saved,
+	// otherwise the built-in default.
+	// svelte-ignore state_referenced_locally
+	let coachPrompt = $state(data.settings.coachPrompt ?? data.defaultCoachPrompt);
+	// svelte-ignore state_referenced_locally
+	let promptCustom = $state(Boolean(data.settings.coachPrompt));
 
 	let saving = $state(false);
 	let message = $state<{ kind: 'ok' | 'bad'; text: string } | null>(null);
@@ -69,6 +75,27 @@
 
 	async function saveLocale() {
 		await save({ timezone: tz });
+	}
+
+	async function saveCoachPrompt() {
+		const text = coachPrompt.trim();
+		// Saving the default text (or an empty editor) removes the override.
+		if (!text || text === data.defaultCoachPrompt.trim()) {
+			if (await save({ coachPrompt: null })) {
+				coachPrompt = data.defaultCoachPrompt;
+				promptCustom = false;
+				message = { kind: 'ok', text: 'Saved — the coach uses the built-in default prompt.' };
+			}
+			return;
+		}
+		if (await save({ coachPrompt: text })) promptCustom = true;
+	}
+
+	async function resetCoachPrompt() {
+		if (await save({ coachPrompt: null })) {
+			coachPrompt = data.defaultCoachPrompt;
+			promptCustom = false;
+		}
 	}
 
 	async function verifyHevy() {
@@ -200,7 +227,7 @@
 			class="mt-1 w-full rounded-md border border-line bg-ink px-3 py-2 font-mono text-[12px] outline-none focus:border-line-2"
 		/>
 		<datalist id="model-list">
-			{#each models as m}
+			{#each models as m (m)}
 				<option value={m}></option>
 			{/each}
 		</datalist>
@@ -239,6 +266,46 @@
 	</section>
 
 	<section class="rounded-lg border border-line bg-ink-2 p-4">
+		<h2 class="text-[13px] font-semibold">Coach prompt</h2>
+		<p class="mt-1 text-[11.5px] leading-relaxed text-fg-dim">
+			The instructions sent to the coach on every turn, before your training history. The
+			TRAINING MEMORY pack is always appended after this text, so the coach stays grounded in
+			your logged sessions no matter what you write here.
+		</p>
+		<p class="mt-1 text-[11px] text-fg-faint">
+			Currently using:
+			<span class={promptCustom ? 'text-accent' : 'text-fg-dim'}>
+				{promptCustom ? 'custom prompt' : 'built-in default'}
+			</span>
+		</p>
+
+		<textarea
+			bind:value={coachPrompt}
+			rows="12"
+			spellcheck="false"
+			class="mt-2 w-full resize-y rounded-md border border-line bg-ink px-3 py-2 font-mono text-[11.5px] leading-relaxed text-fg outline-none focus:border-line-2"
+		></textarea>
+
+		<div class="mt-2 flex flex-wrap gap-2">
+			<button
+				onclick={saveCoachPrompt}
+				disabled={saving}
+				class="rounded-md bg-accent px-3 py-1.5 text-[12px] font-semibold text-ink hover:bg-accent-dim disabled:opacity-40"
+			>
+				Save prompt
+			</button>
+			<button
+				onclick={resetCoachPrompt}
+				disabled={saving || !promptCustom}
+				class="rounded-md border border-line px-3 py-1.5 text-[12px] text-fg-dim hover:border-line-2 hover:text-fg disabled:opacity-40"
+				title="Discard the custom prompt and use the built-in default"
+			>
+				Reset to default
+			</button>
+		</div>
+	</section>
+
+	<section class="rounded-lg border border-line bg-ink-2 p-4">
 		<h2 class="text-[13px] font-semibold">Locale</h2>
 		<p class="mt-1 text-[11.5px] leading-relaxed text-fg-dim">
 			Weeks are grouped by Monday using this timezone. Changing it rebuilds the cached session dates.
@@ -249,7 +316,7 @@
 			bind:value={tz}
 			class="mt-1 w-full rounded-md border border-line bg-ink px-3 py-2 text-[12px] outline-none focus:border-line-2"
 		>
-			{#each commonZones as z}
+			{#each commonZones as z (z)}
 				<option value={z}>{z}</option>
 			{/each}
 		</select>
@@ -282,5 +349,30 @@
 			The SQLite mirror lives at <span class="font-mono">data/hevy.db</span>. Delete that file to start over;
 			Hevy itself is untouched.
 		</p>
+	</section>
+
+	<section class="rounded-lg border border-line bg-ink-2 p-4">
+		<h2 class="text-[13px] font-semibold">Access</h2>
+		<p class="mt-1 text-[11.5px] leading-relaxed text-fg-dim">
+			Everything here — your training history and the stored keys — is guarded by one password, read from
+			<span class="font-mono text-[11px]">APP_PASSWORD</span> in <span class="font-mono text-[11px]">.env</span>.
+			Leave it empty and the app is open, which is fine on a laptop but not on a server.
+		</p>
+		<p class="mt-2 text-[12px] text-fg-dim">
+			Protection:
+			<span class={data.authEnabled ? 'text-ok' : 'text-warn'}>{data.authEnabled ? 'on' : 'off'}</span>
+		</p>
+		<p class="mt-1 text-[11px] text-fg-faint">
+			Changing the password signs every browser out. Scripts can authenticate with
+			<span class="font-mono">Authorization: Bearer &lt;password&gt;</span>.
+		</p>
+		{#if data.authEnabled}
+			<a
+				href="/logout"
+				class="mt-2 inline-block rounded-md border border-line px-3 py-1.5 text-[12px] text-fg-dim transition-colors hover:border-line-2 hover:text-fg"
+			>
+				Sign out this browser
+			</a>
+		{/if}
 	</section>
 </div>

@@ -3,7 +3,7 @@
 // Read-only tools drill into history; the one write path is `propose_routine`, which
 // only creates a local draft. Pushing to Hevy stays a human action in the UI.
 import { randomUUID } from 'node:crypto';
-import { getDb } from './db.js';
+import { getDb, getSetting } from './db.js';
 import { llmConfig } from './config.js';
 import { buildMemoryPack } from './memory.js';
 import * as A from './analytics.js';
@@ -526,7 +526,10 @@ Style:
 
 export function systemPrompt(): string {
 	const pack = buildMemoryPack();
-	return `${SYSTEM_PROMPT_BASE}\n\n---\n# TRAINING MEMORY (generated ${pack.generatedAt})\n\n${pack.markdown}`;
+	// A prompt saved in Settings replaces the base instructions; the training memory
+	// pack is always appended so the coach stays grounded in the logged history.
+	const base = getSetting('coach_prompt')?.trim() || SYSTEM_PROMPT_BASE;
+	return `${base}\n\n---\n# TRAINING MEMORY (generated ${pack.generatedAt})\n\n${pack.markdown}`;
 }
 
 // ---------- loop ----------

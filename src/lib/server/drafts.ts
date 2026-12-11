@@ -38,6 +38,8 @@ export interface DraftRow {
 	status: 'pending' | 'pushed' | 'discarded';
 	rationale: string | null;
 	hevy_routine_id: string | null;
+	/** Hidden drafts stay in the database for history but drop out of the UI lists. */
+	hidden: boolean;
 	created_at: string;
 	pushed_at: string | null;
 	payload: DraftInput;
@@ -104,59 +106,55 @@ export function createDraft(input: DraftInput, threadId: string | null): { draft
 	return { draft: getDraft(id) as DraftRow, issues: [] };
 }
 
-export function getDraft(id: string): DraftRow | null {
-	const row = getDb()
-		.prepare(
-			`SELECT id, title, status, rationale, hevy_routine_id, created_at, pushed_at, payload
-			 FROM routine_drafts WHERE id = ?`
-		)
-		.get(id) as
-		| {
-				id: string;
-				title: string;
-				status: 'pending' | 'pushed' | 'discarded';
-				rationale: string | null;
-				hevy_routine_id: string | null;
-				created_at: string;
-				pushed_at: string | null;
-				payload: string;
-		  }
-		| undefined;
-	if (!row) return null;
+type DraftSqlRow = {
+	id: string;
+	title: string;
+	status: 'pending' | 'pushed' | 'discarded';
+	rationale: string | null;
+	hevy_routine_id: string | null;
+	hidden: number | null;
+	created_at: string;
+	pushed_at: string | null;
+	payload: string;
+};
+
+const DRAFT_COLUMNS = `id, title, status, rationale, hevy_routine_id, hidden, created_at, pushed_at, payload`;
+
+function toDraftRow(row: DraftSqlRow): DraftRow {
 	let payload: DraftInput;
 	try {
 		payload = JSON.parse(row.payload) as DraftInput;
 	} catch {
 		payload = { title: row.title, exercises: [] };
 	}
-	return { ...row, payload };
+	return { ...row, hidden: row.hidden === 1, payload };
 }
 
-export function listDrafts(limit = 30): DraftRow[] {
+export function getDraft(id: string): DraftRow | null {
+	const row = getDb()
+		.prepare(`SELECT ${DRAFT_COLUMNS} FROM routine_drafts WHERE id = ?`)
+		.get(id) as DraftSqlRow | undefined;
+	return row ? toDraftRow(row) : null;
+}
+
+export interface ListOptions {
+	limit?: number;
+	/** `visible` (default) skips hidden drafts; `hidden` lists only the ones tucked away. */
+	visibility?: 'visible' | 'hidden';
+}
+
+export function listDrafts(limitOrOptions: number | ListOptions = 30): DraftRow[] {
+	const options: ListOptions =
+		typeof limitOrOptions === 'number' ? { limit: limitOrOptions } : limitOrOptions;
+	const limit = options.limit ?? 30;
+	const hidden = options.visibility === 'hidden' ? 1 : 0;
 	const rows = getDb()
 		.prepare(
-			`SELECT id, title, status, rationale, hevy_routine_id, created_at, pushed_at, payload
-			 FROM routine_drafts ORDER BY created_at DESC LIMIT ?`
+			`SELECT ${DRAFT_COLUMNS} FROM routine_drafts WHERE hidden = ?
+			 ORDER BY created_at DESC LIMIT ?`
 		)
-		.all(limit) as Array<{
-		id: string;
-		title: string;
-		status: 'pending' | 'pushed' | 'discarded';
-		rationale: string | null;
-		hevy_routine_id: string | null;
-		created_at: string;
-		pushed_at: string | null;
-		payload: string;
-	}>;
-	return rows.map((r) => {
-		let payload: DraftInput;
-		try {
-			payload = JSON.parse(r.payload) as DraftInput;
-		} catch {
-			payload = { title: r.title, exercises: [] };
-		}
-		return { ...r, payload };
-	});
+		.all(hidden, limit) as DraftSqlRow[];
+	return rows.map(toDraftRow);
 }
 
 export function discardDraft(id: string): boolean {
@@ -165,6 +163,25 @@ export function discardDraft(id: string): boolean {
 		.run(id);
 	return res.changes > 0;
 }
+
+// [AI - BEGIN]
+/** Hides or shows a draft in the UI; the draft's status is left untouched. */
+export function setDraftHidden(id: string, hidden: boolean): DraftRow | null {
+	const res = getDb()
+		.prepare(`UPDATE routine_drafts SET hidden = ? WHERE id = ?`)
+		.run(hidden ? 1 : 0, id);
+	return res.changes > 0 ? getDraft(id) : null;
+}
+
+/**
+ * Deletes the local draft row for good. A pushed draft is not touched in Hevy — that routine
+ * lives in the account and is managed from Hevy itself.
+ */
+export function deleteDraft(id: string): boolean {
+	const res = getDb().prepare(`DELETE FROM routine_drafts WHERE id = ?`).run(id);
+	return res.changes > 0;
+}
+// [AI - END]
 
 function toHevyBody(input: DraftInput): HevyCreateRoutineBody {
 	const exercises: HevyCreateRoutineExercise[] = (input.exercises ?? []).map((ex) => ({
@@ -192,6 +209,30 @@ function toHevyBody(input: DraftInput): HevyCreateRoutineBody {
 	};
 }
 
+// [AI - BEGIN]
+/** Free Hevy plans cap at 4 routines; routines inside program folders don't count. */
+export const FREE_ROUTINE_LIMIT = 4;
+
+/**
+ * Live check of the account's routine slot. The public API has no delete for routines and
+ * answers POST /v1/routines with a raw 403 routine-limit-exceeded on free plans, so we
+ * count first and fail with an actionable message instead. Pro accounts are unlimited.
+ */
+export async function routineLimitStatus(): Promise<{ isPro: boolean; count: number; limit: number | null }> {
+	const info = await hevy.getUserInfo();
+	if (info.data.is_pro) return { isPro: true, count: 0, limit: null };
+	let page = 1;
+	let count = 0;
+	for (;;) {
+		const res = await hevy.listRoutines(page, hevy.MAX_PAGE);
+		count += (res.routines ?? []).filter((r) => r.folder_id === null || r.folder_id === undefined).length;
+		if (page >= res.page_count) break;
+		page += 1;
+	}
+	return { isPro: false, count, limit: FREE_ROUTINE_LIMIT };
+}
+// [AI - END]
+
 /** Writes the draft into the user's Hevy account and records the resulting routine id. */
 export async function pushDraftToHevy(id: string): Promise<{ routineId: string; title: string }> {
 	const draft = getDraft(id);
@@ -201,6 +242,18 @@ export async function pushDraftToHevy(id: string): Promise<{ routineId: string; 
 
 	const issues = validateDraft(draft.payload);
 	if (issues.length) throw new Error(`Draft is invalid: ${issues.map((i) => i.message).join('; ')}`);
+
+	// [AI - BEGIN]
+	const slot = await routineLimitStatus();
+	if (slot.limit !== null && slot.count >= slot.limit) {
+		throw new hevy.HevyError(
+			409,
+			`Free Hevy plan allows up to ${slot.limit} routines and this account already has ${slot.count}. ` +
+				'Delete one in the Hevy app (Workout tab → ⋯ → Delete Routine) — the public API cannot delete routines — or upgrade to Hevy Pro.',
+			'routine-limit'
+		);
+	}
+	// [AI - END]
 
 	const created = await hevy.createRoutine(toHevyBody(draft.payload));
 	getDb()
