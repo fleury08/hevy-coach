@@ -1,7 +1,9 @@
 // [AI ASSISTED CODE]
 // Reads config from process.env, falling back to a local `.env` file.
-// Done by hand (no dotenv dependency) so the same module works in `vite dev`,
-// the built node server, and the standalone CLI in scripts/.
+// [AI - BEGIN]
+// Done by hand (no dotenv dependency) so the same module works in `vite dev` and in the
+// built node server without a runtime dependency.
+// [AI - END]
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 

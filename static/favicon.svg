@@ -1,0 +1,15 @@
+<!-- [AI ASSISTED CODE] Brand tile from the header: accent square with an ink "H". -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="Hevy Coach">
+	<rect width="32" height="32" rx="7" fill="#c8f542" />
+	<text
+		x="16"
+		y="23"
+		fill="#0a0b0d"
+		font-family="system-ui, -apple-system, Segoe UI, sans-serif"
+		font-size="18"
+		font-weight="800"
+		text-anchor="middle"
+	>
+		H
+	</text>
+</svg>

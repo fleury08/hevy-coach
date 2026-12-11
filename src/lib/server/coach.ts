@@ -100,9 +100,12 @@ function addMessage(threadId: string, role: string, content: string | null, tool
 	);
 }
 
-export function deleteThread(id: string): void {
-	getDb().prepare('DELETE FROM coach_threads WHERE id = ?').run(id);
+// [AI - BEGIN] Returns false when the id was not there, so the API can answer 404
+// instead of claiming success for a thread that never existed.
+export function deleteThread(id: string): boolean {
+	return getDb().prepare('DELETE FROM coach_threads WHERE id = ?').run(id).changes > 0;
 }
+// [AI - END]
 
 /** Reads one message, scoped to its thread so an id from another thread is useless. */
 export function getMessage(threadId: string, messageId: number): StoredMessage | null {

@@ -1,5 +1,7 @@
 <!-- [AI ASSISTED CODE] Full session history with set-level drill-down. -->
 <script lang="ts">
+	import { goto } from '$app/navigation';
+
 	interface SessionRow {
 		id: string;
 		title: string;
@@ -29,14 +31,23 @@
 	let rows = $state<SessionRow[]>(data.page.rows);
 	// svelte-ignore state_referenced_locally
 	let total = $state<number>(data.page.total);
-	let q = $state('');
-	let muscle = $state('');
-	// [AI - BEGIN]
+	// [AI - BEGIN] Filters are restored from the URL so a shared or reloaded link shows the
+	// same list the server rendered, instead of silently clearing the query.
+	// svelte-ignore state_referenced_locally
+	let q = $state(data.q ?? '');
+	// svelte-ignore state_referenced_locally
+	let muscle = $state(data.muscle ?? '');
 	// svelte-ignore state_referenced_locally
 	let days = $state<string>(data.days ?? 'all');
+	// svelte-ignore state_referenced_locally
+	let today = $state<string>(data.today ?? new Date().toISOString().slice(0, 10));
 
+	// Cut-off as a calendar date in the user's timezone, so an evening session is not
+	// dropped by UTC rounding.
 	function sinceDate(n: number): string {
-		return new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+		const dt = new Date(`${today}T00:00:00Z`);
+		dt.setUTCDate(dt.getUTCDate() - n);
+		return dt.toISOString().slice(0, 10);
 	}
 	// [AI - END]
 	let loading = $state(false);
@@ -104,16 +115,29 @@
 	// [AI - END]
 
 	// Keep the URL in sync so a filtered view survives a reload.
+	// [AI - BEGIN]
+	// Shallow `goto` rather than `history.replaceState`: Kit owns the history entry, and
+	// the raw call triggers its history_api_conflict warning. Debounced so typing does not
+	// rewrite the URL per keystroke; the first run is skipped because the URL already
+	// matches the seeded filters.
+	let firstUrlRun = true;
 	$effect(() => {
+		void q;
+		void muscle;
+		void days;
+		if (firstUrlRun) {
+			firstUrlRun = false;
+			return;
+		}
 		const params = new URLSearchParams();
 		if (q.trim()) params.set('q', q.trim());
 		if (muscle) params.set('muscle', muscle);
-		// [AI - BEGIN]
 		if (days !== 'all') params.set('days', days);
-		// [AI - END]
 		const qs = params.toString();
-		history.replaceState(history.state, '', qs ? `/history?${qs}` : '/history');
+		const t = setTimeout(() => void goto(qs ? `/history?${qs}` : '/history', { shallow: true, replace: true }), 300);
+		return () => clearTimeout(t);
 	});
+	// [AI - END]
 </script>
 
 <div class="mb-4 flex flex-wrap items-center gap-2">

@@ -1,5 +1,7 @@
 <!-- [AI ASSISTED CODE] Exercise library: what you have actually trained, and how it moved. -->
 <script lang="ts">
+	import { goto } from '$app/navigation';
+
 	interface Item {
 		id: string;
 		title: string;
@@ -29,21 +31,49 @@
 	// Trained exercises come from the server; searches replace the list client-side.
 	// svelte-ignore state_referenced_locally
 	let items = $state<Item[]>(data.rows.map(fromSummary));
-	let q = $state('');
-	let muscle = $state('');
+	// [AI - BEGIN] Filters are restored from the URL so a shared link shows what it filtered.
+	// svelte-ignore state_referenced_locally
+	let q = $state(data.q ?? '');
+	// svelte-ignore state_referenced_locally
+	let muscle = $state(data.muscle ?? '');
+	// [AI - END]
 	let searching = $state(false);
 	let mode = $state<'summary' | 'search'>('summary');
 
 	// [AI - BEGIN] Live search: query/muscle changes refetch after a short debounce.
+	// A shared ?q= link gets plain summaries from the server, so the first run performs
+	// the search instead of being skipped.
 	let firstSearchRun = true;
 	$effect(() => {
 		void q;
 		void muscle;
 		if (firstSearchRun) {
 			firstSearchRun = false;
+			if (q.trim()) void runSearch();
 			return;
 		}
 		const t = setTimeout(() => void runSearch(), 300);
+		return () => clearTimeout(t);
+	});
+	// [AI - END]
+
+	// [AI - BEGIN] Mirror the filters into the URL (shallow, so `load` is not re-run).
+	let firstUrlRun = true;
+	$effect(() => {
+		void q;
+		void muscle;
+		if (firstUrlRun) {
+			firstUrlRun = false;
+			return;
+		}
+		const params = new URLSearchParams();
+		if (q.trim()) params.set('q', q.trim());
+		if (muscle) params.set('muscle', muscle);
+		const qs = params.toString();
+		const t = setTimeout(
+			() => void goto(qs ? `/exercises?${qs}` : '/exercises', { shallow: true, replace: true }),
+			300
+		);
 		return () => clearTimeout(t);
 	});
 	// [AI - END]

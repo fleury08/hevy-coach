@@ -1,5 +1,5 @@
 <!-- [AI ASSISTED CODE] Hand-drawn SVG line chart for progression curves. -->
-<script module>
+<script module lang="ts">
 	export interface Point {
 		label: string;
 		value: number | null;

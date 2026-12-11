@@ -4,7 +4,7 @@
 // drive programming — weekly set counts per muscle, load progression, RPE, gaps.
 import { getDb, getMeta } from './db.js';
 import { timezone } from './config.js';
-import { addDays, round1, todayIn } from './dates.js';
+import { addDays, daysBetween, localDate, round1, todayIn } from './dates.js';
 import * as A from './analytics.js';
 
 export interface MemoryPack {
@@ -34,9 +34,10 @@ export function buildMemoryPack(): MemoryPack {
 	const name = getMeta('display_name') ?? getMeta('username') ?? 'unknown athlete';
 	const unit = getMeta('weight_unit') ?? 'kg';
 	const lastSync = getMeta('last_sync_at');
-	const staleDays = lastSync
-		? Math.round((Date.parse(todayIn(tz)) - Date.parse(lastSync)) / 86400000)
-		: null;
+	// [AI - BEGIN] Calendar-day difference, both sides in the user's timezone. Comparing
+	// UTC midnight against the sync instant used to round an evening sync down to 0 days.
+	const staleDays = lastSync ? daysBetween(localDate(lastSync, tz), today) : null;
+	// [AI - END]
 
 	// ---- 1. Athlete ----
 	lines.push('# ATHLETE');

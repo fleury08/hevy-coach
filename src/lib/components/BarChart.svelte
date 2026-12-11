@@ -1,5 +1,5 @@
 <!-- [AI ASSISTED CODE] CSS bars — crisp at any width, no chart library. -->
-<script module>
+<script module lang="ts">
 	export interface Bar {
 		label: string;
 		value: number;

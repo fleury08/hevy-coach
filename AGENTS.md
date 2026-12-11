@@ -38,14 +38,37 @@ account **cannot** be deleted through this app — that has to happen in the Hev
 
 ### Mirror caveat if you touch this area
 
-- `syncRoutines()` in `src/lib/server/sync.ts` is **upsert-only**
-  (`INSERT ... ON CONFLICT(id) DO UPDATE`); it never deletes rows absent upstream.
-- Workout deletions DO propagate via `/v1/workouts/events` (`deleted` events), but there
-  is no routine-events endpoint — so a routine deleted in the Hevy app **stays in the local
-  mirror** (and keeps showing on the "In Hevy" tab) until `data/hevy.db` is reset.
-- If implementing "hide/remove a mirrored routine" locally, mirror the drafts pattern
-  (a `hidden` flag) and/or prune rows whose `synced_at` predates the current full sync —
-  do NOT try to delete upstream, the API won't allow it.
+- `syncRoutines()` in `src/lib/server/sync.ts` writes with
+  `INSERT ... ON CONFLICT(id) DO UPDATE` **and then** prunes rows it did not see upstream
+  (`pruneRoutinesNotSeen`, reported as `SyncReport.routinesPruned`) — quick win #6, done
+  2026-12-11. A routine deleted in the Hevy app therefore disappears from the "In Hevy"
+  tab after the next **full** sync; an incremental sync does not prune (it has no routine
+  events endpoint).
+- Workout deletions DO propagate via `/v1/workouts/events` (`deleted` events), so sessions
+  removed in the Hevy app disappear from the mirror after an Update.
+- `routines.hidden` / `routine_drafts.hidden` are local-only display flags: hiding a
+  mirrored routine does not remove it from Hevy, and the next full sync does not unhide it
+  (pruning only deletes rows, never touches the flag).
+- Never try to delete upstream — the Hevy API has no routine DELETE (see above).
+
+## Review fixes applied 2026-12-11 (tests in `tests/ai/review_fixes.test.ts`)
+
+- `+layout.svelte` polls `/api/sync` from an effect keyed on the derived `syncing` boolean
+  (the old cleanup killed the interval after one tick and never restarted it). Keep the
+  interval out of any effect that re-runs on each poll update.
+- `syncProgress()` reclaims a `running: true` flag older than `STALE_SYNC_MS` (30 min) and
+  rewrites it as `stage: 'Interrupted'`, so a crashed sync cannot lock the mirror forever.
+  Any new sync state must stay recoverable — never assume `running` implies alive.
+- `http.intParam(url, name, fallback, min, max)` — every integer query parameter goes
+  through it; `Number('abc')` binds into better-sqlite3 as NaN and fails with
+  "datatype mismatch" (a 500).
+- `PUT /api/settings` rejects non-string fields with 400, and `null`/`""` now **clears** a
+  stored setting (falls back to `.env`); date recomputation compares the *effective* zone.
+- `deleteThread()` returns a boolean so `DELETE /api/coach/[threadId]` answers 404.
+- `pushDraftToHevy()` is serialised by a promise-chain mutex: the free-plan routine-slot
+  check and `POST /v1/routines` are two round-trips and must not interleave.
+- Kept each blocks must use unique keys — a draft may list the same exercise twice, so
+  `DraftCard` keys on `${template_id}:${index}`.
 
 ## QOL suggestions (brainstormed 2026-12-11)
 

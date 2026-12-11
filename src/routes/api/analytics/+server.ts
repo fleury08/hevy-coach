@@ -1,13 +1,15 @@
 // [AI ASSISTED CODE]
-import { errorResponse, json } from '#lib/server/http.js';
+import { errorResponse, intParam, json } from '#lib/server/http.js';
 import { overview, weeklyVolumes, muscleGroupBalance, personalRecords } from '#lib/server/analytics.js';
 
 export const prerender = false;
 
 export function GET({ url }: { url: URL }) {
 	try {
-		const weeks = Math.min(52, Math.max(2, Number(url.searchParams.get('weeks') ?? 12)));
-		const balanceWeeks = Math.min(26, Math.max(1, Number(url.searchParams.get('balanceWeeks') ?? 4)));
+		// [AI - BEGIN] intParam falls back instead of producing NaN, which broke the date maths
+		const weeks = intParam(url, 'weeks', 12, 2, 52);
+		const balanceWeeks = intParam(url, 'balanceWeeks', 4, 1, 26);
+		// [AI - END]
 		return json({
 			overview: overview(),
 			weekly: weeklyVolumes(weeks),

@@ -16,8 +16,11 @@ export function GET({ params }: { params: { threadId: string } }) {
 
 export function DELETE({ params }: { params: { threadId: string } }) {
 	try {
-		deleteThread(params.threadId);
+		// [AI - BEGIN] An unknown id is a 404, not a silent success.
+		if (!deleteThread(params.threadId))
+			return json({ error: 'Thread not found.', code: 'not_found' }, { status: 404 });
 		return json({ ok: true });
+		// [AI - END]
 	} catch (err) {
 		return errorResponse(err);
 	}

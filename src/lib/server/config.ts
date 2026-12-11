@@ -76,9 +76,11 @@ export function publicSettings(): PublicSettings {
 export interface SettingsPatch {
 	hevyApiKey?: string | null;
 	llmApiKey?: string | null;
-	llmBaseUrl?: string;
-	llmModel?: string;
-	timezone?: string;
+	llmBaseUrl?: string | null;
+	llmModel?: string | null;
+	// [AI - BEGIN] null means "reset to the .env / system default", like the key fields
+	timezone?: string | null;
+	// [AI - END]
 	coachPrompt?: string | null;
 }
 
@@ -91,9 +93,21 @@ export function applySettingsPatch(patch: SettingsPatch): void {
 		if (patch.llmApiKey === null || patch.llmApiKey === '') deleteSetting('llm_api_key');
 		else setSetting('llm_api_key', patch.llmApiKey.trim());
 	}
-	if (patch.llmBaseUrl !== undefined) setSetting('llm_base_url', patch.llmBaseUrl.trim());
-	if (patch.llmModel !== undefined) setSetting('llm_model', patch.llmModel.trim());
-	if (patch.timezone !== undefined) setSetting('timezone', patch.timezone.trim());
+	// [AI - BEGIN] null/"" clears the stored value so the .env default applies again;
+	// previously `timezone: null` crashed inside .trim() and surfaced as a 500.
+	if (patch.llmBaseUrl !== undefined) {
+		if (patch.llmBaseUrl === null || patch.llmBaseUrl === '') deleteSetting('llm_base_url');
+		else setSetting('llm_base_url', patch.llmBaseUrl.trim());
+	}
+	if (patch.llmModel !== undefined) {
+		if (patch.llmModel === null || patch.llmModel === '') deleteSetting('llm_model');
+		else setSetting('llm_model', patch.llmModel.trim());
+	}
+	if (patch.timezone !== undefined) {
+		if (patch.timezone === null || patch.timezone === '') deleteSetting('timezone');
+		else setSetting('timezone', patch.timezone.trim());
+	}
+	// [AI - END]
 	if (patch.coachPrompt !== undefined) {
 		if (patch.coachPrompt === null || patch.coachPrompt.trim() === '') deleteSetting('coach_prompt');
 		else setSetting('coach_prompt', patch.coachPrompt.trim());

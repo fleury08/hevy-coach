@@ -233,33 +233,54 @@ export async function routineLimitStatus(): Promise<{ isPro: boolean; count: num
 }
 // [AI - END]
 
-/** Writes the draft into the user's Hevy account and records the resulting routine id. */
-export async function pushDraftToHevy(id: string): Promise<{ routineId: string; title: string }> {
-	const draft = getDraft(id);
-	if (!draft) throw new Error('Draft not found.');
-	if (draft.status === 'pushed')
-		return { routineId: draft.hevy_routine_id as string, title: draft.title };
+// [AI - BEGIN]
+// The free-plan slot check and the POST are two separate round-trips, so two pushes
+// fired within milliseconds could both pass the check. A promise-chain mutex keeps
+// pushes sequential inside this single-process server.
+let pushChain: Promise<void> = Promise.resolve();
 
-	const issues = validateDraft(draft.payload);
-	if (issues.length) throw new Error(`Draft is invalid: ${issues.map((i) => i.message).join('; ')}`);
+function withPushLock<T>(fn: () => Promise<T>): Promise<T> {
+	const run = pushChain.then(fn, fn);
+	pushChain = run.then(
+		() => undefined,
+		() => undefined
+	);
+	return run;
+}
+// [AI - END]
 
-	// [AI - BEGIN]
-	const slot = await routineLimitStatus();
-	if (slot.limit !== null && slot.count >= slot.limit) {
-		throw new hevy.HevyError(
-			409,
-			`Free Hevy plan allows up to ${slot.limit} routines and this account already has ${slot.count}. ` +
-				'Delete one in the Hevy app (Workout tab → ⋯ → Delete Routine) — the public API cannot delete routines — or upgrade to Hevy Pro.',
-			'routine-limit'
-		);
-	}
+/**
+ * Writes the draft into the user's Hevy account and records the resulting routine id.
+ * Serialised against other pushes so the routine-slot check cannot be raced.
+ */
+export function pushDraftToHevy(id: string): Promise<{ routineId: string; title: string }> {
+	// [AI - BEGIN] whole body runs under the push lock
+	return withPushLock(async () => {
+		const draft = getDraft(id);
+		if (!draft) throw new Error('Draft not found.');
+		if (draft.status === 'pushed')
+			return { routineId: draft.hevy_routine_id as string, title: draft.title };
+
+		const issues = validateDraft(draft.payload);
+		if (issues.length) throw new Error(`Draft is invalid: ${issues.map((i) => i.message).join('; ')}`);
+
+		const slot = await routineLimitStatus();
+		if (slot.limit !== null && slot.count >= slot.limit) {
+			throw new hevy.HevyError(
+				409,
+				`Free Hevy plan allows up to ${slot.limit} routines and this account already has ${slot.count}. ` +
+					'Delete one in the Hevy app (Workout tab → ⋯ → Delete Routine) — the public API cannot delete routines — or upgrade to Hevy Pro.',
+				'routine-limit'
+			);
+		}
+
+		const created = await hevy.createRoutine(toHevyBody(draft.payload));
+		getDb()
+			.prepare(
+				`UPDATE routine_drafts SET status = 'pushed', hevy_routine_id = ?, pushed_at = ? WHERE id = ?`
+			)
+			.run(created.routine.id, new Date().toISOString(), id);
+		return { routineId: created.routine.id, title: created.routine.title };
+	});
 	// [AI - END]
-
-	const created = await hevy.createRoutine(toHevyBody(draft.payload));
-	getDb()
-		.prepare(
-			`UPDATE routine_drafts SET status = 'pushed', hevy_routine_id = ?, pushed_at = ? WHERE id = ?`
-		)
-		.run(created.routine.id, new Date().toISOString(), id);
-	return { routineId: created.routine.id, title: created.routine.title };
 }

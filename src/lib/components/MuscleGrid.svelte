@@ -1,5 +1,5 @@
 <!-- [AI ASSISTED CODE] Weekly set load per muscle group; neglect shows as empty cells. -->
-<script module>
+<script module lang="ts">
 	export interface MuscleRow {
 		muscle_group: string;
 		avgSetsPerWeek: number;

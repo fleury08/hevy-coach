@@ -1,5 +1,5 @@
 // [AI ASSISTED CODE]
-import { errorResponse, json } from '#lib/server/http.js';
+import { errorResponse, intParam, json } from '#lib/server/http.js';
 import { sessionPage } from '#lib/server/analytics.js';
 
 export const prerender = false;
@@ -8,8 +8,10 @@ export function GET({ url }: { url: URL }) {
 	try {
 		return json(
 			sessionPage({
-				limit: Number(url.searchParams.get('limit') ?? 20),
-				offset: Number(url.searchParams.get('offset') ?? 0),
+				// [AI - BEGIN] clamped: a non-numeric ?limit= used to reach SQL as NaN
+				limit: intParam(url, 'limit', 20, 1, 200),
+				offset: intParam(url, 'offset', 0, 0, 100000),
+				// [AI - END]
 				query: url.searchParams.get('q') ?? undefined,
 				muscleGroup: url.searchParams.get('muscle') ?? undefined,
 				since: url.searchParams.get('since') ?? undefined,

@@ -83,33 +83,37 @@
 		startPolling();
 	}
 
-	function startPolling() {
+	// [AI - BEGIN]
+	function stopPolling() {
 		if (pollTimer) {
 			clearInterval(pollTimer);
 			pollTimer = null;
 		}
+	}
+
+	function startPolling() {
+		if (pollTimer) return;
 		pollTimer = setInterval(async () => {
 			try {
 				const res = await fetch('/api/sync');
 				if (!res.ok) return;
 				sync = await res.json();
-				if (!sync?.running && pollTimer) {
-					clearInterval(pollTimer);
-					pollTimer = null;
-				}
+				// The sync finished: stop without waiting for the effect below.
+				if (!sync?.running) stopPolling();
 			} catch {
 				/* transient network error — keep polling */
 			}
 		}, 1200);
 	}
 
-	// If a sync was already running when the page loaded, keep watching it.
+	// `syncing` is a derived boolean, so this effect re-runs only when the flag flips,
+	// not on every 1.2 s poll update — otherwise the teardown would kill the interval
+	// and `pollTimer` (a plain let) would block the restart.
 	$effect(() => {
-		if (sync?.running && !pollTimer) startPolling();
-		return () => {
-			if (pollTimer) clearInterval(pollTimer);
-		};
+		if (syncing) startPolling();
+		return stopPolling;
 	});
+	// [AI - END]
 </script>
 
 {#if bare}

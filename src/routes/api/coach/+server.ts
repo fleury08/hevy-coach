@@ -1,6 +1,6 @@
 // [AI ASSISTED CODE]
 // Streams the coach turn as NDJSON: one JSON object per line, flushed as it happens.
-import { errorResponse, json, readJson, badRequest } from '#lib/server/http.js';
+import { json, readJson, badRequest } from '#lib/server/http.js';
 import { listThreads, runCoach } from '#lib/server/coach.js';
 import { llmConfig } from '#lib/server/config.js';
 import { syncProgress } from '#lib/server/sync.js';
@@ -44,7 +44,15 @@ export async function POST({ request }: { request: Request }) {
 		async start(controller) {
 			const send = (payload: unknown) => controller.enqueue(encoder.encode(`${JSON.stringify(payload)}\n`));
 			try {
-				send({ type: 'context', model: coachCfg.model, syncRunning: sync.running, lastSync: sync.startedAt });
+				// [AI - BEGIN] `startedAt` is when the (possibly still running) sync began;
+				// "last sync" means when the last completed one finished.
+				send({
+					type: 'context',
+					model: coachCfg.model,
+					syncRunning: sync.running,
+					lastSync: sync.lastReport?.finishedAt ?? null
+				});
+				// [AI - END]
 				for await (const event of runCoach({
 					threadId: body.threadId ?? null,
 					message,

@@ -1,5 +1,5 @@
 <!-- [AI ASSISTED CODE] Review an AI proposal before it touches Hevy. -->
-<script module>
+<script module lang="ts">
 	export interface DraftSet {
 		type?: string;
 		weight_kg?: number | null;
@@ -142,6 +142,7 @@
 	}
 
 	let confirmRemove = $state(false);
+	// [AI - END]
 	// [AI - BEGIN]
 	// Soft delete: the confirmed click only starts a countdown — the hard DELETE fires
 	// after REMOVE_DELAY_MS unless Undo is pressed, so a removal is never instant.
@@ -222,8 +223,10 @@
 		<p class="mt-2 text-[12px] leading-relaxed text-fg-dim">{draft.rationale}</p>
 	{/if}
 
+	<!-- [AI - BEGIN] keyed each: a program may list the same exercise twice, so the template
+	     id alone is not a unique key for the block; append the position. -->
 	<div class="mt-2.5 space-y-2">
-		{#each draft.payload.exercises as ex (ex.exercise_template_id)}
+		{#each draft.payload.exercises as ex, i (`${ex.exercise_template_id}:${i}`)}
 			<div class="rounded-md border border-line bg-ink px-2.5 py-2">
 				<div class="flex items-baseline justify-between gap-2">
 					<span class="text-[13px] font-medium text-fg">{ex.title ?? ex.exercise_template_id}</span>
@@ -242,6 +245,7 @@
 			</div>
 		{/each}
 	</div>
+	<!-- [AI - END] -->
 
 	{#if error}<p class="mt-2 text-[11px] text-bad">{error}</p>{/if}
 

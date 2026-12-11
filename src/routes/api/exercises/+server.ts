@@ -1,5 +1,5 @@
 // [AI ASSISTED CODE]
-import { errorResponse, json } from '#lib/server/http.js';
+import { errorResponse, intParam, json } from '#lib/server/http.js';
 import { exerciseSummaries, searchExercises } from '#lib/server/analytics.js';
 import { MUSCLE_GROUPS } from '#lib/types.js';
 
@@ -9,7 +9,9 @@ export function GET({ url }: { url: URL }) {
 	try {
 		const q = url.searchParams.get('q');
 		const muscle = url.searchParams.get('muscle');
-		const limit = Math.min(200, Math.max(1, Number(url.searchParams.get('limit') ?? 80)));
+		// [AI - BEGIN] intParam: a non-numeric limit used to become NaN and fail in SQL
+		const limit = intParam(url, 'limit', 80, 1, 200);
+		// [AI - END]
 		if (muscle && !MUSCLE_GROUPS.includes(muscle as (typeof MUSCLE_GROUPS)[number]))
 			return json({ error: 'Unknown muscle group.', code: 'bad_request' }, { status: 400 });
 

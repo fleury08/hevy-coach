@@ -70,6 +70,18 @@ function writeProgress(patch: Partial<SyncProgress>): SyncProgress {
 	return next;
 }
 
+// [AI - BEGIN]
+// Longest a sync can plausibly run before we call it dead (a full mirror of the whole
+// library finishes in minutes, so 30 minutes is generous).
+export const STALE_SYNC_MS = 30 * 60 * 1000;
+
+function isStaleRun(p: SyncProgress): boolean {
+	if (!p.running) return false;
+	const started = p.startedAt ? Date.parse(p.startedAt) : NaN;
+	return !Number.isFinite(started) || Date.now() - started > STALE_SYNC_MS;
+}
+// [AI - END]
+
 /** Store an exercise template, or a bare stub discovered inside a workout. */
 export function upsertTemplate(db: DB, t: Partial<HevyExerciseTemplate> & { id: string }): void {
 	db.prepare(
@@ -405,7 +417,7 @@ export async function runSync(mode: 'full' | 'incremental' = 'full'): Promise<Sy
 	const tz = timezone();
 	const startedAt = new Date().toISOString();
 
-	if (readProgress().running) throw new Error('A sync is already running.');
+	if (syncProgress().running) throw new Error('A sync is already running.');
 
 	writeProgress({
 		running: true,
@@ -503,5 +515,17 @@ export async function runSync(mode: 'full' | 'incremental' = 'full'): Promise<Sy
 }
 
 export function syncProgress(): SyncProgress {
-	return readProgress();
+	// [AI - BEGIN]
+	// A run killed by a crash or a stopped process leaves running:true in meta forever,
+	// so every later POST /api/sync answers 409 and the header spins. A run older than
+	// STALE_SYNC_MS cannot be alive — reclaim the lock instead of reporting it.
+	const p = readProgress();
+	if (!isStaleRun(p)) return p;
+	return writeProgress({
+		running: false,
+		stage: 'Interrupted',
+		detail: 'sync did not finish',
+		lastError: p.lastError ?? 'The previous sync was interrupted. Run Update again.'
+	});
+	// [AI - END]
 }

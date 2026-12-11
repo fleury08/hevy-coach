@@ -3,9 +3,14 @@
 	import { page } from '$app/state';
 
 	let { data } = $props();
+	// [AI - BEGIN]
+	// A component that throws during render/hydration reaches this page with no `data`,
+	// so read the error from `page` as well instead of assuming the prop exists.
+	type Errorish = { message?: string; status?: number; data?: { code?: string } } | null;
 	// svelte-ignore state_referenced_locally
-	const err = data.error;
+	const err: Errorish = (data?.error ?? page.error) ?? null;
 	const status = err?.status ?? page.status;
+	// [AI - END]
 
 	const hints: Record<number, string> = {
 		404: 'Nothing lives at this address. Run a full sync if you are looking for a workout or exercise that has not been mirrored yet.',
