@@ -1,0 +1,26 @@
+# [AI ASSISTED CODE] Keep secrets, local state and build noise out of the image context.
+
+# Never bake secrets into a layer — pass them with -e / --env-file / compose instead.
+.env
+.env.*
+!.env.example
+
+# Rebuilt inside the image.
+node_modules
+build
+.svelte-kit
+dist
+output
+.build
+vitest-report.json
+
+# The mirror is user data and belongs on a volume, not in the image.
+data
+
+# Not needed to build.
+.git
+.gitignore
+.github
+tests
+*.log
+.DS_Store

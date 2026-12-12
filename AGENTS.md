@@ -111,3 +111,31 @@ Medium effort:
 12. **(Optional, bigger)** edit a pushed routine via `PUT /v1/routines/{id}` — the API
     supports it and `RequestOptions.method` already allows PUT, but it changes the
     "app never edits Hevy" design rule in README, so decide explicitly.
+
+## Container notes (Dockerfile + compose added 2026-12-12)
+
+- `Dockerfile` has three stages — `build` (full `npm ci`, `vite build`), `deps`
+  (`npm ci --omit=dev`) and `runtime` (`node:22-alpine`, ~190 MB total, runtime `node_modules`
+  is only better-sqlite3 + node-addon-api). The runtime keeps `build/`,
+  `package.json`/`package-lock.json` and that prod tree: the Kit server bundle has no `#lib/*`
+  imports left (they survive only in `.map` files) and its only bare import is
+  `better-sqlite3`, so `src/` is not needed at runtime, and `static/` is already copied into
+  `build/client` by adapter-node.
+- **`npm ci --ignore-scripts` is load-bearing.** better-sqlite3@13 ships `prebuilds/*.node`
+  for linux/darwin/win32 x64+arm64 including musl, but npm still runs `node-gyp rebuild`
+  because the tarball carries `binding.gyp` — which fails in a slim image with no python.
+  Verified on `node:22-alpine` x64: install with `--ignore-scripts`, then `new Database()`
+  works from `prebuilds/linuxmusl-x64.node` (`lib/binding.js` falls back to prebuilds when
+  `build/Release` is absent). Do not add a toolchain to "fix" the install.
+- Mirror path in the image is `/data/hevy.db` (`HEVY_DB_PATH` ENV + `VOLUME /data`, chowned
+  to `node`, uid 1000). `dbPath()` resolves `HEVY_DB_PATH` against `process.cwd()`, so the
+  absolute path is what keeps the mirror outside the container filesystem. `.dockerignore`
+  excludes `data/` and `.env` — never let either become a layer.
+- Healthcheck probes `/favicon.svg`: adapter-node serves assets before the auth hook runs,
+  so it is 200 even with `APP_PASSWORD` set, while `/api/*` would answer 401.
+- `PROTOCOL_HEADER`/`HOST_HEADER` are deliberately **not** set: `auth.ts` already decides the
+  cookie's `Secure` flag from `x-forwarded-proto`, and trusting raw client headers for host
+  or protocol is only safe behind a proxy that overwrites them.
+- Local caveat: this host cannot create veth pairs, so `docker build`/`docker run` need
+  `--network=host` here. `docker compose config -q` validates; `compose up` needs working
+  bridge networking.

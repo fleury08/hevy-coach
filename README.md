@@ -71,6 +71,45 @@ npm run sync:cron    # curl -X POST /api/sync {"mode":"incremental"}
 
 `sync:cron` takes `APP_PASSWORD` from the environment and falls back to reading it from `.env`.
 
+## Docker
+
+```bash
+docker build -t hevy-coach .
+docker run -d -p 3000:3000 -v hevy-data:/data --env-file .env hevy-coach
+```
+
+or with compose, which interpolates the same values out of `./.env`:
+
+```bash
+docker compose up -d --build     # http://127.0.0.1:3000
+docker compose logs -f
+```
+
+`Dockerfile` is a three-stage `node:22-alpine` build (~190 MB). What matters when you change it:
+
+- **No compiler in the image.** `npm ci --ignore-scripts` is deliberate: better-sqlite3@13
+  ships prebuilt SQLite binaries (`prebuilds/linux-x64.node`, `linuxmusl-x64.node`, arm64
+  too), and npm would otherwise still try `node-gyp rebuild` because of the bundled
+  `binding.gyp`. The image builds for `linux/amd64` and `linux/arm64` without python or g++.
+  The runtime tree comes from a separate `npm ci --omit=dev` stage, so the container carries
+  only `better-sqlite3` + `node-addon-api` (~27 MB, mostly the bundled prebuilds); Vite,
+  Svelte and Tailwind stay in the build stage. The built server needs nothing else — its
+  only bare import is `better-sqlite3`, everything else is bundled into `build/server`.
+- **The mirror lives on a volume.** `HEVY_DB_PATH=/data/hevy.db`, `/data` is a `VOLUME`
+  owned by `node` (uid 1000). With a bind mount instead of a named volume, `chown -R
+  1000:1000 ./data` first, and keep it on local disk — SQLite's WAL/shm files do not like
+  network filesystems. `data/` is git- and docker-ignored, so the DB never becomes a layer.
+- **Secrets are never baked in.** `.dockerignore` drops `.env`; pass `HEVY_API_KEY`,
+  `LLM_API_KEY`, `APP_PASSWORD` with `-e`, `--env-file` or compose. Note that a settings
+  value saved through `/settings` is stored in SQLite and wins over the environment, so a
+  key set in the UI survives an image rebuild but not a wiped volume.
+- **Runs as `node`, not root**, and stops cleanly: adapter-node handles `SIGTERM`/`SIGINT`.
+- **Healthcheck** polls `/favicon.svg`. Static assets are served before the password gate,
+  so it passes without a session; `/api/*` would answer 401 instead.
+- **Behind a TLS reverse proxy** the session cookie's `Secure` flag already follows
+  `X-Forwarded-Proto` on its own. Only set `PROTOCOL_HEADER` / `HOST_HEADER` if the proxy
+  rewrites those headers — otherwise a client can spoof them.
+
 ## Password protection
 
 Set `APP_PASSWORD` in `.env` and the whole app is behind a sign-in screen: `src/hooks.server.ts`

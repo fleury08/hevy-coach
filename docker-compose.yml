@@ -1,0 +1,35 @@
+# [AI ASSISTED CODE] Local/container deployment for Hevy Coach.
+#
+#   docker compose up -d --build
+#   docker compose logs -f
+#
+# Compose reads ./.env for the ${...} values below, so an existing .env works as-is.
+# Secrets are interpolated at run time and never baked into the image.
+
+services:
+  hevy-coach:
+    build: .
+    image: hevy-coach:latest
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      # Gates every page and /api route. Empty = open app: fine on 127.0.0.1, not elsewhere.
+      APP_PASSWORD: ${APP_PASSWORD:-}
+      HEVY_API_KEY: ${HEVY_API_KEY:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
+      # Points the mirror at the volume; matches the Dockerfile default.
+      HEVY_DB_PATH: /data/hevy.db
+      TZ: ${TZ:-UTC}
+      # Only set these when a trusted reverse proxy overwrites them — otherwise a client
+      # can spoof Host/Proto. The session cookie's Secure flag already reads
+      # X-Forwarded-Proto on its own, so they are not needed for TLS behind a proxy.
+      # PROTOCOL_HEADER: x-forwarded-proto
+      # HOST_HEADER: x-forwarded-host
+    volumes:
+      - hevy-data:/data
+
+volumes:
+  hevy-data:

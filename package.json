@@ -12,6 +12,8 @@
 		"build": "vite build",
 		"start": "node build/index.js",
 		"preview": "vite preview",
+		"docker:build": "docker build -t hevy-coach .",
+		"docker:run": "docker compose up -d --build",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
 		"sync:cron": "test -n \"$APP_PASSWORD\" || APP_PASSWORD=$(sed -n 's/^APP_PASSWORD=//p' .env | head -n1); curl -s -X POST http://127.0.0.1:3000/api/sync -H 'content-type: application/json' -H \"authorization: Bearer $APP_PASSWORD\" -d '{\"mode\":\"incremental\"}'",
