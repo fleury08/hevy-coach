@@ -32,6 +32,9 @@ export async function PUT({ request }: { request: Request }) {
 		'llmBaseUrl',
 		'llmModel',
 		'timezone',
+		// [AI - BEGIN]
+		'theme',
+		// [AI - END]
 		'coachPrompt'
 	];
 	for (const key of fields) {
@@ -42,6 +45,15 @@ export async function PUT({ request }: { request: Request }) {
 	// [AI - END]
 	if (typeof body.timezone === 'string' && !isValidTimezone(body.timezone))
 		return badRequest(`"${body.timezone}" is not a valid IANA timezone.`);
+	// [AI - BEGIN] QOL #7: only the two palettes the CSS defines. "" and null are "reset to
+	// the dark default", matching how every other setting clears its stored value.
+	if (
+		typeof body.theme === 'string' &&
+		body.theme.trim() !== '' &&
+		!['dark', 'light'].includes(body.theme.trim().toLowerCase())
+	)
+		return badRequest(`theme must be "dark" or "light", got "${body.theme}".`);
+	// [AI - END]
 
 	try {
 		// [AI - BEGIN] Compare the *effective* zones: a patch may clear the stored value

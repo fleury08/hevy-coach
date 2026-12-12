@@ -19,7 +19,11 @@ creating a **routine**, and only when you press *Push to Hevy* on a draft.
 | **Coach** | An agent loop over any OpenAI-compatible endpoint with 12 read-only tools (history, per-exercise progression, muscle balance, PRs, routine search…) and one write tool, `propose_routine`, which creates a local draft. Tools travel in the OpenAI `{type:'function',function:{…}}` envelope, and repeated lookups are answered from the earlier result instead of burning a round. |
 | **Chat editing** | Every message can be rewritten, re-run or deleted from the chat: editing the first prompt renames the thread, resending drops that answer and everything after it, deleting removes the message and everything after it. Re-running uses no tools and no tool-call history as a last resort, so endpoints whose chat template chokes on tool turns still answer. |
 | **Drafts** | Every proposal is validated (exercise ids must exist, every set needs reps/range/duration/distance) and shown for review. Pushing is a human action, pre-checked against the free plan's 4-routine limit. Decided drafts can be hidden — kept for history but out of the list — or removed (two-click confirm + short undo window), which deletes only the local row and leaves pushed routines in Hevy. Mirrored routines can likewise be hidden locally via the “In Hevy” tab. |
-| **Dashboard** | Weekly working sets, muscle-group load, personal records, session list. Pure CSS/SVG charts — no chart library. |
+| **Dashboard** | Weekly working sets, muscle-group load, personal records, recent sessions that expand to set-level detail (same component as `/history`). Pure CSS/SVG charts — no chart library. |
+| **Theme** | Dark / light toggle persisted in `settings` (`theme`), pre-painted via `app.html` to avoid flash. Server is canonical; `localStorage['hevy-theme']` mirrors it for first paint. |
+| **Shortcuts** | `/` focuses search on History/Exercises, `s` triggers incremental sync, `g`+letter jumps to nav sections (`g+d/h/e/r/c/s`). Keyboard-friendly, disabled while typing. |
+| **PWA** | Web manifest + service worker for install on mobile. SW precaches only hashed build/static assets, never `/api/*`, `/login`, `/logout`. Icons and theme-color meta included. |
+| **Export** | `GET /api/export?format=json|csv` dumps the mirror: workouts+sets, routines, drafts, coach threads, measurements, settings (API keys excluded). Settings page shows counts and download links. |
 | **Access** | One shared password (`APP_PASSWORD`) gates every page and every `/api` route. Signed httpOnly cookie for 30 days, lockout after 8 wrong attempts. |
 
 Working sets exclude warmups throughout. Weeks start on Monday, using the configured timezone.
@@ -160,18 +164,9 @@ POSTs as cross-site. Scripts and cron jobs skip the cookie with `Authorization: 
 
 ## Routes
 
-Pages: `/login` sign-in · `/` dashboard · `/history` sessions with set-level drill-down ·
-`/exercises` library and progression · `/exercises/[id]` curve + session log · `/routines` drafts and
-mirrored routines · `/coach` chat + memory pack viewer · `/settings` keys, model, locale, mirror
-status, access. `GET /logout` drops the session cookie.
+Pages: `/login` sign-in · `/` dashboard with expandable recent sessions · `/history` sessions with set-level drill-down · `/exercises` library and progression · `/exercises/[id]` curve + session log · `/routines` drafts and mirrored routines · `/coach` chat + memory pack viewer · `/settings` keys, model, locale, mirror status, export links, access. `GET /logout` drops the session cookie.
 
-API: `/api/login` (POST) · `/api/settings` (GET/PUT/POST-verify) · `/api/sync` (GET status, POST start) ·
-`/api/workouts[/id]` (list supports `q`, `muscle`, `since`, `until`) · `/api/exercises[/id]` · `/api/analytics` ·
-`/api/memory` · `/api/routines` (GET) · `/api/routines/[id]` (PATCH to hide/unhide locally) ·
-`/api/drafts/[id]` (GET, PATCH to hide/unhide, DELETE to remove it) · `/api/drafts/[id]/push` ·
-`/api/drafts/[id]/discard` · `/api/coach[/threadId]` (GET thread, DELETE thread) ·
-`/api/coach/[threadId]/[messageId]` (GET, PATCH to rewrite a message, DELETE to drop it and everything after it) ·
-`POST /api/coach` also accepts `regenerateFrom` to re-run a stored prompt · `/api/llm/models`.
+API: `/api/login` (POST) · `/api/settings` (GET/PUT/POST-verify) · `/api/sync` (GET status, POST start) · `/api/workouts[/id]` (list supports `q`, `muscle`, `since`, `until`) · `/api/exercises[/id]` · `/api/analytics` · `/api/memory` · `/api/routines` (GET) · `/api/routines/[id]` (PATCH to hide/unhide locally) · `/api/drafts/[id]` (GET, PATCH to hide/unhide, DELETE to remove it) · `/api/drafts/[id]/push` · `/api/drafts/[id]/discard` · `/api/coach[/threadId]` (GET thread, DELETE thread) · `/api/coach/[threadId]/[messageId]` (GET, PATCH to rewrite a message, DELETE to drop it and everything after it) · `POST /api/coach` also accepts `regenerateFrom` to re-run a stored prompt · `/api/llm/models` · `/api/export?format=json|csv` (mirror backup, API keys excluded).
 
 ## Layout
 
@@ -192,10 +187,11 @@ tests/           vitest: dates, analytics/mirror, drafts/push, llm stream, markd
 ## Tests
 
 ```bash
-npm test      # 105 tests: date maths, mirror upserts/cascades/prune, analytics maths (incl. `since`
+npm test      # 153 tests: date maths, mirror upserts/cascades/prune, analytics maths (incl. `since`
               # filter), draft validation, hide/remove/undo and the draft endpoints, the routine-limit
               # pre-check on push, the exact Hevy POST body, SSE/tool-call
-              # reassembly, the password gate (cookie signing, bearer auth, lockout, open-redirect guard)
+              # reassembly, the password gate (cookie signing, bearer auth, lockout, open-redirect guard),
+              # theme, shortcuts, export, PWA assets
 npm run check # svelte-check
 npm run build
 ```

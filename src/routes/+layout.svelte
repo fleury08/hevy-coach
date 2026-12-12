@@ -2,19 +2,23 @@
 <script lang="ts">
 	import '../app.css';
 	import { page } from '$app/state';
+	import { goto } from '$app/navigation';
+	// [AI - BEGIN] QOL #8: the shortcut matcher lives in a plain module so tests can cover it.
+	import { G_WINDOW_MS, resolveShortcut, type ShortcutLink } from '#lib/shortcuts.js';
+	// [AI - END]
 
 	let { data, children } = $props();
 
 	// The sign-in screen stands alone: nav links there just bounce back to the gate.
 	const bare = $derived(page.url.pathname.replace(/\/+$/, '') === '/login');
 
-	const links = [
-		{ href: '/', label: 'Dashboard' },
-		{ href: '/history', label: 'History' },
-		{ href: '/exercises', label: 'Exercises' },
-		{ href: '/routines', label: 'Routines' },
-		{ href: '/coach', label: 'Coach' },
-		{ href: '/settings', label: 'Settings' }
+	const links: Array<ShortcutLink & { key: string }> = [
+		{ href: '/', label: 'Dashboard', key: 'd' },
+		{ href: '/history', label: 'History', key: 'h' },
+		{ href: '/exercises', label: 'Exercises', key: 'e' },
+		{ href: '/routines', label: 'Routines', key: 'r' },
+		{ href: '/coach', label: 'Coach', key: 'c' },
+		{ href: '/settings', label: 'Settings', key: 's' }
 	];
 
 	// [AI - BEGIN]
@@ -114,6 +118,96 @@
 		return stopPolling;
 	});
 	// [AI - END]
+
+	// [AI - BEGIN]
+	// QOL #7 — theme. The setting is stored server-side (SQLite) so it follows the account,
+	// while localStorage lets app.html paint the right palette before the first frame.
+	// The server value wins: this effect rewrites localStorage, so a theme picked on
+	// another device takes over on the next load.
+	// svelte-ignore state_referenced_locally
+	let theme = $state<'dark' | 'light'>(data.settings?.theme ?? 'dark');
+
+	$effect(() => {
+		document.documentElement.setAttribute('data-theme', theme);
+		try {
+			localStorage.setItem('hevy-theme', theme);
+		} catch {
+			/* storage blocked (private mode) — the setting still persists server-side */
+		}
+		// Keep the installed-PWA/browser chrome in step with the palette.
+		document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'light' ? '#f4f6f9' : '#0a0b0d');
+	});
+
+	async function toggleTheme() {
+		const next = theme === 'light' ? 'dark' : 'light';
+		theme = next;
+		try {
+			const res = await fetch('/api/settings', {
+				method: 'PUT',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ theme: next })
+			});
+			if (!res.ok) theme = next === 'light' ? 'dark' : 'light';
+		} catch {
+			theme = next === 'light' ? 'dark' : 'light';
+		}
+	}
+
+	// QOL #8 — shortcuts. `/` focuses the page's search box, `s` runs an incremental
+	// sync, `g` + a section letter jumps to that section.
+	let gArmed = false;
+	let gTimer: ReturnType<typeof setTimeout> | null = null;
+
+	function disarmG() {
+		if (gTimer) clearTimeout(gTimer);
+		gTimer = null;
+		gArmed = false;
+	}
+
+	function onKeydown(event: KeyboardEvent) {
+		const target = event.target as HTMLElement | null;
+		const typing =
+			!!target &&
+			(target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
+
+		const armed = gArmed;
+		disarmG();
+		const shortcut = resolveShortcut(
+			{ key: event.key, ctrlKey: event.ctrlKey, metaKey: event.metaKey, altKey: event.altKey, typing },
+			links,
+			armed
+		);
+		if (shortcut.action === 'none') return;
+		event.preventDefault();
+
+		switch (shortcut.action) {
+			case 'arm-g':
+				gArmed = true;
+				gTimer = setTimeout(disarmG, G_WINDOW_MS);
+				break;
+			case 'focus-search':
+				document.querySelector<HTMLInputElement>('[data-search-input]')?.focus();
+				break;
+			case 'sync':
+				if (!syncing) void triggerSync('incremental');
+				break;
+			case 'navigate':
+				void goto(shortcut.href);
+				break;
+		}
+	}
+
+	// The login screen has nothing to jump to and no search box, so the listener is
+	// only attached for the framed app.
+	$effect(() => {
+		if (bare) return;
+		window.addEventListener('keydown', onKeydown);
+		return () => {
+			window.removeEventListener('keydown', onKeydown);
+			disarmG();
+		};
+	});
+	// [AI - END]
 </script>
 
 {#if bare}
@@ -131,6 +225,7 @@
 					{#each links as link}
 						<a
 							href={link.href}
+							title={`Jump with g+${link.key}`}
 							class="rounded-md px-2.5 py-1.5 text-[13px] transition-colors {page.url.pathname === link.href
 								? 'bg-ink-3 text-accent'
 								: 'text-fg-dim hover:bg-ink-2 hover:text-fg'}"
@@ -141,6 +236,16 @@
 				</nav>
 
 				<div class="flex items-center gap-2">
+					<!-- [AI - BEGIN] QOL #7: palette switch, persisted through PUT /api/settings. -->
+					<button
+						onclick={() => void toggleTheme()}
+						aria-label={theme === 'light' ? 'Switch to the dark theme' : 'Switch to the light theme'}
+						title={theme === 'light' ? 'Dark theme' : 'Light theme'}
+						class="grid h-8 w-8 place-items-center rounded-md border border-line text-[13px] text-fg-dim transition-colors hover:border-line-2 hover:text-fg"
+					>
+						{theme === 'light' ? '☾' : '☀'}
+					</button>
+					<!-- [AI - END] -->
 					{#if syncing}
 						<span class="flex items-center gap-2 rounded-md border border-line bg-ink-2 px-2.5 py-1.5 text-[12px] text-fg-dim">
 							<span class="h-1.5 w-1.5 animate-pulse rounded-full bg-accent"></span>
@@ -199,5 +304,14 @@
 		</header>
 
 		<main class="mx-auto max-w-6xl px-4 py-6">{@render children()}</main>
+
+		<!-- [AI - BEGIN] QOL #8: shortcuts are invisible unless they are written down. -->
+		<footer class="mx-auto max-w-6xl px-4 pb-6 text-[11px] leading-relaxed text-fg-faint">
+			Shortcuts — <kbd class="rounded border border-line bg-ink-2 px-1 font-mono">/</kbd> search ·
+			<kbd class="rounded border border-line bg-ink-2 px-1 font-mono">s</kbd> update mirror ·
+			<kbd class="rounded border border-line bg-ink-2 px-1 font-mono">g</kbd> +
+			<kbd class="rounded border border-line bg-ink-2 px-1 font-mono">d h e r c s</kbd> jump
+		</footer>
+		<!-- [AI - END] -->
 	</div>
 {/if}

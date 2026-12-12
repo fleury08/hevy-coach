@@ -351,6 +351,44 @@
 		</p>
 	</section>
 
+	<!-- [AI - BEGIN]
+		QOL quick win #10: a backup that does not depend on Hevy. Both links are plain GETs,
+		so the browser's own download UI handles them; the cookie the page already has is
+		enough to pass the password gate.
+	-->
+	<section class="rounded-lg border border-line bg-ink-2 p-4">
+		<h2 class="text-[13px] font-semibold">Export the mirror</h2>
+		<p class="mt-1 text-[11.5px] leading-relaxed text-fg-dim">
+			A local backup of everything this app knows: {data.counts.workouts} sessions,
+			{data.counts.sets} sets, {data.counts.exercises} exercises, {data.counts.routines} routines,
+			{data.counts.drafts} drafts, {data.counts.threads} coach threads and
+			{data.counts.measurements} measurements. API keys are never included.
+		</p>
+		<div class="mt-2 flex flex-wrap gap-2">
+			<a
+				href="/api/export?format=json"
+				download
+				class="rounded-md bg-accent px-3 py-1.5 text-[12px] font-semibold text-ink transition-colors hover:bg-accent-dim"
+			>
+				Download JSON
+			</a>
+			<a
+				href="/api/export?format=csv"
+				download
+				class="rounded-md border border-line px-3 py-1.5 text-[12px] text-fg-dim transition-colors hover:border-line-2 hover:text-fg"
+				title="One row per logged set, warmups marked by set_type"
+			>
+				Download sets CSV
+			</a>
+		</div>
+		<p class="mt-2 text-[11px] leading-relaxed text-fg-faint">
+			JSON is the faithful dump — hidden rows, routine payloads and the whole coach history.
+			CSV is the flat set table for a spreadsheet. Re-importing is not supported; the mirror is
+			rebuilt from Hevy instead.
+		</p>
+	</section>
+	<!-- [AI - END] -->
+
 	<section class="rounded-lg border border-line bg-ink-2 p-4">
 		<h2 class="text-[13px] font-semibold">Access</h2>
 		<p class="mt-1 text-[11.5px] leading-relaxed text-fg-dim">

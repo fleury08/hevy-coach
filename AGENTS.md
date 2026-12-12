@@ -72,8 +72,7 @@ account **cannot** be deleted through this app — that has to happen in the Hev
 
 ## QOL suggestions (brainstormed 2026-12-11)
 
-Quick wins 1–6 below were **implemented on 2026-12-11** (tests in `tests/ai/`). Items 7–12 are
-still open.
+Quick wins 1–6 were **implemented on 2026-12-11** (tests in `tests/ai/`). Items 7–11 were **implemented on 2026-12-12** (tests in `tests/ai/`). Item 12 remains out of scope.
 
 Quick wins:
 
@@ -96,21 +95,30 @@ Quick wins:
    `hidden` flag drafts use, and prune `routines` rows missing from a full sync
    (`syncRoutines` is upsert-only), so routines deleted in the Hevy app stop showing.
 
-Medium effort:
+Medium effort (implemented 2026-12-12):
 
 7. **Light theme toggle** — palette is fixed dark (`@theme` tokens + `color-scheme: dark`
    in `app.css`); add a light variant via CSS vars toggled on `<html>`, persisted in `settings`.
+   Implemented: `src/app.css` tokens, `src/app.html` pre-paint script, `src/lib/server/config.ts`,
+   header toggle + `theme-color` meta in `+layout.svelte`, `PUT /api/settings` validates `dark|light`.
 8. **Keyboard shortcuts** — `/` focuses the search box on history/exercises, `s` triggers
-   incremental sync, `g`+letter jumps between nav sections.
+   incremental sync, `g`+letter jumps between nav sections. Implemented: `src/lib/shortcuts.ts`,
+   wired in `+layout.svelte`, nav titles `Jump with g+x`, footer hint, `data-search-input` on search boxes.
 9. **PWA install** — add a web manifest + service worker so the app installs on the phone
-   (it is used at the gym).
+   (it is used at the gym). Implemented: `static/manifest.webmanifest`, icons, `src/service-worker/index.ts`
+   (asset-only caching, never caches `/api/*`), `app.html` links, `hooks.server.ts` `PUBLIC_ASSETS`.
 10. **Export the mirror** — a Settings button / endpoint that dumps workouts+sets,
     routines, drafts and settings as JSON (or CSV) for a local backup independent of Hevy.
+    Implemented: `src/lib/server/export.ts`, `GET /api/export?format=json|csv`, Settings UI
+    links, counts exported, API keys excluded.
 11. **Clickable dashboard sessions** — recent-session rows on `/` should expand to the same
-    set-level detail `/history` already fetches via `/api/workouts/[id]`.
-12. **(Optional, bigger)** edit a pushed routine via `PUT /v1/routines/{id}` — the API
+    set-level detail `/history` already fetches via `/api/workouts/[id]`. Implemented:
+    `src/lib/components/SessionDetail.svelte` shared component, dashboard and history wired to
+    `fetch('/api/workouts/[id]')`, collapsible rows.
+
+12. **(Optional, bigger, out of scope)** edit a pushed routine via `PUT /v1/routines/{id}` — the API
     supports it and `RequestOptions.method` already allows PUT, but it changes the
-    "app never edits Hevy" design rule in README, so decide explicitly.
+    "app never edits Hevy" design rule in README, so the user decided to skip this.
 
 ## Container notes (Dockerfile + compose added 2026-12-12)
 

@@ -117,8 +117,10 @@
 </script>
 
 <div class="mb-4 flex flex-wrap items-center gap-2">
+	<!-- [AI - BEGIN] QOL #8: `/` in the layout focuses whatever carries `data-search-input`. -->
 	<input
 		bind:value={q}
+		data-search-input
 		onkeydown={(e) => e.key === 'Enter' && runSearch()}
 		placeholder="Search the exercise library…"
 		class="min-w-[220px] flex-1 rounded-md border border-line bg-ink-2 px-3 py-2 text-[13px] outline-none placeholder:text-fg-faint focus:border-line-2"

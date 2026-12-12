@@ -3,12 +3,35 @@
 	import StatCard from '#lib/components/StatCard.svelte';
 	import BarChart from '#lib/components/BarChart.svelte';
 	import MuscleGrid from '#lib/components/MuscleGrid.svelte';
+	// [AI - BEGIN] QOL #11: recent sessions expand to the same set-level detail as /history.
+	import SessionDetail, { type SessionDetailView } from '#lib/components/SessionDetail.svelte';
+	// [AI - END]
 
 	let { data } = $props();
 
 	// svelte-ignore state_referenced_locally
 	const ov = data.overview;
 	const empty = ov.workouts === 0;
+
+	// [AI - BEGIN]
+	let open = $state<string | null>(null);
+	let details = $state<Record<string, SessionDetailView>>({});
+
+	async function toggle(id: string) {
+		if (open === id) {
+			open = null;
+			return;
+		}
+		open = id;
+		if (details[id]) return;
+		try {
+			const res = await fetch(`/api/workouts/${id}`);
+			if (res.ok) details[id] = await res.json();
+		} catch {
+			/* leave the panel on "Loading…" rather than throwing into the page */
+		}
+	}
+	// [AI - END]
 
 	const bars = $derived(
 		data.weekly.map((w: { week_start: string; working_sets: number; tonnage: number; sessions: number }) => ({
@@ -127,16 +150,29 @@
 			<a href="/history" class="text-[11px] text-fg-faint hover:text-accent">full history →</a>
 		</div>
 		<div class="divide-y divide-line">
+			<!-- [AI - BEGIN] QOL #11: a row opens the set-level detail, same as /history. -->
 			{#each data.recent as s (s.id)}
-				<div class="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2 text-[12px]">
-					<span class="tabular text-fg-faint">{s.start_date}</span>
-					<span class="flex-1 truncate font-medium text-fg">{s.title}</span>
-					<span class="tabular text-fg-dim">{s.duration_minutes} min</span>
-					<span class="tabular text-fg-dim">{s.working_sets} sets</span>
-					<span class="tabular text-fg-dim">{Math.round(s.tonnage)} kg</span>
-					{#if s.rpe_avg}<span class="tabular text-accent">RPE {s.rpe_avg}</span>{/if}
+				<div>
+					<button
+						onclick={() => void toggle(s.id)}
+						class="flex w-full flex-wrap items-baseline gap-x-3 gap-y-1 py-2 text-left text-[12px] transition-colors hover:bg-ink-3"
+					>
+						<span class="tabular text-fg-faint">{s.start_date}</span>
+						<span class="flex-1 truncate font-medium text-fg">{s.title}</span>
+						<span class="tabular text-fg-dim">{s.duration_minutes} min</span>
+						<span class="tabular text-fg-dim">{s.working_sets} sets</span>
+						<span class="tabular text-fg-dim">{Math.round(s.tonnage)} kg</span>
+						{#if s.rpe_avg}<span class="tabular text-accent">RPE {s.rpe_avg}</span>{/if}
+						<span class="text-fg-faint">{open === s.id ? '−' : '+'}</span>
+					</button>
+					{#if open === s.id}
+						<div class="border-t border-line bg-ink px-3 py-3">
+							<SessionDetail detail={details[s.id] ?? null} />
+						</div>
+					{/if}
 				</div>
 			{/each}
+			<!-- [AI - END] -->
 		</div>
 	</section>
 {/if}

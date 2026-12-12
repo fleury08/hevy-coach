@@ -1,6 +1,9 @@
 <!-- [AI ASSISTED CODE] Full session history with set-level drill-down. -->
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	// [AI - BEGIN] QOL #11: the drill-down is shared with the dashboard.
+	import SessionDetail, { type SessionDetailView } from '#lib/components/SessionDetail.svelte';
+	// [AI - END]
 
 	interface SessionRow {
 		id: string;
@@ -12,16 +15,6 @@
 		tonnage: number;
 		rpe_avg: number | null;
 		exercises: number;
-	}
-	interface Detail {
-		id: string;
-		description: string | null;
-		exerciseRows: Array<{
-			title: string;
-			muscle_group: string | null;
-			notes: string | null;
-			sets: Array<{ index: number; type: string; weight_kg: number | null; reps: number | null; rpe: number | null }>;
-		}>;
 	}
 
 	let { data } = $props();
@@ -53,7 +46,7 @@
 	let loading = $state(false);
 	let error = $state<string | null>(null);
 	let open = $state<string | null>(null);
-	let details = $state<Record<string, Detail>>({});
+	let details = $state<Record<string, SessionDetailView>>({});
 
 	async function applyFilters(reset = true) {
 		loading = true;
@@ -77,11 +70,6 @@
 		} finally {
 			loading = false;
 		}
-	}
-
-	/** Alpha-tinted utilities can't be `class:` directive names, so build the chip classes here. */
-	function setChipClass(type: string): string {
-		return type === 'normal' ? 'border-line-2 text-fg-dim' : 'border-warn/40 text-warn';
 	}
 
 	async function toggle(id: string) {
@@ -141,8 +129,10 @@
 </script>
 
 <div class="mb-4 flex flex-wrap items-center gap-2">
+	<!-- [AI - BEGIN] QOL #8: `/` in the layout focuses whatever carries `data-search-input`. -->
 	<input
 		bind:value={q}
+		data-search-input
 		onkeydown={(e) => e.key === 'Enter' && applyFilters()}
 		placeholder="Search workout or exercise…"
 		class="min-w-[200px] flex-1 rounded-md border border-line bg-ink-2 px-3 py-2 text-[13px] outline-none placeholder:text-fg-faint focus:border-line-2"
@@ -193,36 +183,9 @@
 
 			{#if open === s.id}
 				<div class="border-t border-line bg-ink px-3 py-3">
-					{#if details[s.id]}
-						{#if details[s.id].description}
-							<p class="mb-2 text-[12px] italic text-fg-dim">{details[s.id].description}</p>
-						{/if}
-						<div class="space-y-2.5">
-							{#each details[s.id].exerciseRows as ex, i (i)}
-								<div class="rounded-md border border-line bg-ink-2 px-2.5 py-2">
-									<div class="flex flex-wrap items-baseline gap-2">
-										<span class="text-[13px] font-medium text-fg">{ex.title}</span>
-										{#if ex.muscle_group}
-											<span class="rounded bg-ink-3 px-1.5 py-0.5 text-[10px] capitalize text-fg-faint">{ex.muscle_group}</span>
-										{/if}
-									</div>
-									<div class="mt-1.5 flex flex-wrap gap-1.5">
-										{#each ex.sets as set, j (j)}
-											<span class="rounded border px-1.5 py-0.5 text-[11px] tabular {setChipClass(set.type)}">
-												{#if set.type !== 'normal'}<span class="uppercase">{set.type}</span> {/if}
-												{#if set.weight_kg !== null}{set.weight_kg} kg × {/if}
-												{set.reps ?? '—'}
-												{#if set.rpe !== null}<span class="text-fg-faint">@{set.rpe}</span>{/if}
-											</span>
-										{/each}
-									</div>
-									{#if ex.notes}<p class="mt-1.5 text-[11px] text-fg-faint">{ex.notes}</p>{/if}
-								</div>
-							{/each}
-						</div>
-					{:else}
-						<p class="text-[12px] text-fg-faint">Loading…</p>
-					{/if}
+					<!-- [AI - BEGIN] QOL #11: shared with the dashboard's recent sessions. -->
+					<SessionDetail detail={details[s.id] ?? null} />
+					<!-- [AI - END] -->
 				</div>
 			{/if}
 		</div>

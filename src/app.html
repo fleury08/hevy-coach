@@ -8,7 +8,27 @@
 		<!-- [AI - BEGIN] Ships an icon so every page load stops requesting /favicon.ico through the auth hook. -->
 		<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
 		<!-- [AI - END] -->
+		<!-- [AI - BEGIN] QOL #7: paint the stored theme before the first frame, so a light-theme
+			user never sees a dark flash. The server-side setting is canonical; +layout.svelte
+			reconciles it with this value as soon as it hydrates. -->
+		<script>
+			try {
+				if (localStorage.getItem('hevy-theme') === 'light') {
+					document.documentElement.setAttribute('data-theme', 'light');
+				}
+			} catch {
+				/* storage blocked (private mode) — stay on the default dark palette */
+			}
+		</script>
+		<!-- [AI - END] -->
 		<title>Hevy Coach — training memory</title>
+		<!-- [AI - BEGIN] QOL #9: installable as a home-screen tile (used at the gym).
+			`static/manifest.webmanifest` + src/service-worker/index.ts; the service worker
+			caches only hashed build files and static assets, never /api. -->
+		<link rel="manifest" href="/manifest.webmanifest" />
+		<meta name="theme-color" content="#0a0b0d" />
+		<link rel="apple-touch-icon" href="/icon-192.png" />
+		<!-- [AI - END] -->
 		%sveltekit.head%
 	</head>
 	<body data-sveltekit-preload-data="hover">
