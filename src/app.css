@@ -1,0 +1,121 @@
+/* [AI ASSISTED CODE] Tailwind v4 — tokens via @theme, no config file needed. */
+@import 'tailwindcss';
+
+@theme {
+	--color-ink: #0a0b0d;
+	--color-ink-2: #111317;
+	--color-ink-3: #181c22;
+	--color-line: #232830;
+	--color-line-2: #2e3540;
+	--color-fg: #e7ecf2;
+	--color-fg-dim: #99a3b1;
+	--color-fg-faint: #6b7686;
+	--color-accent: #c8f542;
+	--color-accent-dim: #8fae2e;
+	--color-push: #ff7a5c;
+	--color-pull: #5cc8ff;
+	--color-legs: #f5c842;
+	--color-ok: #4ade80;
+	--color-warn: #fbbf24;
+	--color-bad: #f87171;
+	--font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+	--font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, monospace;
+}
+
+:root {
+	color-scheme: dark;
+}
+
+html {
+	background: var(--color-ink);
+	color: var(--color-fg);
+	font-family: var(--font-sans);
+	-webkit-font-smoothing: antialiased;
+}
+
+::selection {
+	background: var(--color-accent);
+	color: var(--color-ink);
+}
+
+/* Thin, unobtrusive scrollbars */
+* {
+	scrollbar-width: thin;
+	scrollbar-color: var(--color-line-2) transparent;
+}
+
+.tabular {
+	font-variant-numeric: tabular-nums;
+}
+
+/* Chat text rendering for LLM markdown-ish output */
+.prose-coach p {
+	margin: 0 0 0.6rem;
+	line-height: 1.55;
+}
+.prose-coach p:last-child {
+	margin-bottom: 0;
+}
+.prose-coach h1,
+.prose-coach h2,
+.prose-coach h3 {
+	font-weight: 650;
+	margin: 0.9rem 0 0.4rem;
+	letter-spacing: -0.01em;
+}
+.prose-coach h1 {
+	font-size: 1.05rem;
+}
+.prose-coach h2 {
+	font-size: 0.98rem;
+}
+.prose-coach h3 {
+	font-size: 0.9rem;
+	color: var(--color-accent);
+	text-transform: uppercase;
+	letter-spacing: 0.06em;
+	font-size: 0.75rem;
+}
+.prose-coach ul,
+.prose-coach ol {
+	margin: 0 0 0.6rem;
+	padding-left: 1.1rem;
+}
+.prose-coach li {
+	margin: 0.15rem 0;
+	line-height: 1.5;
+}
+.prose-coach li::marker {
+	color: var(--color-fg-faint);
+}
+.prose-coach strong {
+	color: #fff;
+	font-weight: 650;
+}
+.prose-coach code {
+	font-family: var(--font-mono);
+	font-size: 0.85em;
+	background: var(--color-ink-3);
+	border: 1px solid var(--color-line);
+	border-radius: 4px;
+	padding: 0.05em 0.35em;
+}
+.prose-coach pre {
+	background: var(--color-ink-3);
+	border: 1px solid var(--color-line);
+	border-radius: 8px;
+	padding: 0.7rem 0.8rem;
+	overflow-x: auto;
+	margin: 0 0 0.6rem;
+}
+.prose-coach pre code {
+	background: none;
+	border: none;
+	padding: 0;
+	font-size: 0.8rem;
+}
+.prose-coach hr {
+	border: none;
+	border-top: 1px solid var(--color-line);
+	margin: 0.8rem 0;
+}
