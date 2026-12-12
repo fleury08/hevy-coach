@@ -1,5 +1,7 @@
 // [AI ASSISTED CODE] The gate: one password, one signed cookie, one lockout.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import {
 	authEnabled,
 	clearAttempts,
@@ -148,9 +150,10 @@ describe('without a configured password', () => {
 		// Fresh modules + a directory with no .env: nothing can supply a secret.
 		vi.resetModules();
 		const cwd = process.cwd();
+		const empty = mkdtempSync(tmpdir() + '/hevyauth-');
 		process.env.APP_PASSWORD = '';
 		try {
-			process.chdir('/tmp/opencode');
+			process.chdir(empty);
 			const gate = await import('../src/lib/server/auth.js');
 			expect(gate.authEnabled()).toBe(false);
 			expect(gate.passwordMatches('anything')).toBe(false);
@@ -159,6 +162,7 @@ describe('without a configured password', () => {
 		} finally {
 			process.chdir(cwd);
 			delete process.env.APP_PASSWORD;
+			rmSync(empty, { recursive: true, force: true });
 		}
 	});
 });

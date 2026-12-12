@@ -179,3 +179,14 @@ Two jobs: `test` (matrix Node 22 + 24, `npm ci` → `npm run check` → `npm tes
   environment at run time. Do not add `build-args` with credentials to this workflow.
 - Default provenance/SBOM attestations stay on, which shows an `unknown/unknown` entry in the
   GHCR manifest list. That is expected; `provenance: false` would hide it and lose the attestation.
+- **Tests must be portable.** `tests/auth.test.ts` used to `process.chdir('/tmp/opencode')` — a
+  scratch directory that exists on this host only, so CI failed with
+  `ENOENT: no such file or directory, chdir <repo> -> /tmp/opencode`. It now uses
+  `mkdtempSync(tmpdir() + '/hevyauth-')` like the other suites and chdir's back in `finally`.
+  The `test` job greps `src tests static Dockerfile docker-compose.yml` for
+  `/tmp/opencode|/home/[a-z0-9_.-]+` and fails on a hit; `mkdtempSync(tmpdir() + '/prefix-')`
+  is the pattern to use instead. The workflow's own comment text is deliberately outside that
+  grep's file list, otherwise the guard would match itself.
+- CI has **no `.env`** (git-ignored), so `readEnv()` falls back to nothing there. The suite
+  passes with and without a local `.env` — keep it that way, since a test that depends on a
+  value from your `.env` breaks on the runner.
