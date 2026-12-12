@@ -2,6 +2,8 @@
 
 <!-- [AI ASSISTED CODE] -->
 
+[![CI](https://github.com/fleury08/hevy-coach/actions/workflows/ci.yml/badge.svg)](https://github.com/fleury08/hevy-coach/actions/workflows/ci.yml)
+
 A local mirror of your Hevy training history plus an LLM coach that reads that mirror and
 writes programs back into Hevy — after you approve them.
 
@@ -109,6 +111,33 @@ docker compose logs -f
 - **Behind a TLS reverse proxy** the session cookie's `Secure` flag already follows
   `X-Forwarded-Proto` on its own. Only set `PROTOCOL_HEADER` / `HOST_HEADER` if the proxy
   rewrites those headers — otherwise a client can spoof them.
+
+### CI and the published image
+
+`.github/workflows/ci.yml` runs `npm run check` and `npm test` on Node 22 and 24, then builds
+the same `Dockerfile` for `linux/amd64` **and** `linux/arm64` (QEMU + BuildKit) and publishes it
+to GitHub Packages:
+
+| Event | Result |
+| --- | --- |
+| Push to `main` | `ghcr.io/fleury08/hevy-coach:main`, `:latest`, `:sha-<short>` |
+| Tag `v1.2.3` | `:1.2.3`, `:1.2`, `:latest` |
+| Pull request into `main` | image is built, nothing is pushed |
+
+To run a published image instead of building one:
+
+```bash
+docker login ghcr.io -u <github-user> --password-stdin   # only needed if the repo is private
+docker pull ghcr.io/fleury08/hevy-coach:latest
+docker run -d -p 3000:3000 -v hevy-data:/data --env-file .env ghcr.io/fleury08/hevy-coach:latest
+```
+
+A GHCR package inherits its repository's visibility, so a private repo means a private image:
+log in first with a PAT that has `read:packages` (`gh auth token | docker login ghcr.io -u
+<user> --password-stdin` works too). Publishing needs **no repository secrets** — the job uses
+the built-in `GITHUB_TOKEN` with `packages: write`. Nothing secret is passed to the build:
+`APP_PASSWORD`, `HEVY_API_KEY` and `LLM_API_KEY` are read from the environment at run time, and
+`.dockerignore` keeps `.env` out of the build context even on CI.
 
 ## Password protection
 

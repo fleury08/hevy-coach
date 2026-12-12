@@ -138,4 +138,44 @@ Medium effort:
   or protocol is only safe behind a proxy that overwrites them.
 - Local caveat: this host cannot create veth pairs, so `docker build`/`docker run` need
   `--network=host` here. `docker compose config -q` validates; `compose up` needs working
-  bridge networking.
+  bridge networking. The same restriction blocks the `docker-container` buildx driver
+  (`docker buildx create --driver docker-container` fails when booting buildkit), so
+  multi-platform builds cannot be exercised locally — only single-arch ones, e.g.
+  `docker build --network=host --platform linux/arm64 .` after registering QEMU with
+  `docker run --privileged --network=host --rm tonistiigi/binfmt --install arm64`.
+
+## CI workflow (`.github/workflows/ci.yml`, added 2026-12-12)
+
+Two jobs: `test` (matrix Node 22 + 24, `npm ci` → `npm run check` → `npm test`) and `image`
+(`needs: test`, buildx, GHCR push).
+
+- Action majors used: `actions/checkout@v7`, `actions/setup-node@v7`,
+  `docker/setup-qemu-action@v4`, `docker/setup-buildx-action@v4`, `docker/login-action@v4`,
+  `docker/metadata-action@v6`, `docker/build-push-action@v7`. All of them run on Node 24,
+  which needs runner ≥ 2.327.1 — fine on GitHub-hosted runners, a problem on a pinned
+  self-hosted one.
+- Publishing needs no repo secret: the `image` job sets `permissions: packages: write` and logs
+  in to `ghcr.io` with `GITHUB_TOKEN`. The package inherits the repo's visibility, so a private
+  repo requires `read:packages` login to pull.
+- Triggers: push to `main`, `v*` tags, PR into `main`, `workflow_dispatch`. Tags come from
+  `docker/metadata-action`: branch name, `pr-<n>`, semver `{{version}}` + `{{major}}.{{minor}}`,
+  `sha-<7>`, and `latest` only on the default branch. Image name is `ghcr.io/${{ github.repository }}`
+  (GHCR requires lowercase — `github.repository` already is).
+- **PRs build but never push**: `push: ${{ github.event_name != 'pull_request' }}`, the GHCR login
+  step is skipped on PRs, and `cache-to` is the empty string on PRs
+  (`${{ github.event_name != 'pull_request' && 'type=gha,mode=max,ignore-error=true' || '' }}`).
+  Keep that pairing: a `cache-to` write or a login on a fork PR has no token rights and would
+  fail the job. `cache-from: type=gha` is always set, and GitHub lets a run read the caches of
+  its branch, its base branch and the default branch — so PR runs reuse `main`'s layers.
+  Empty input is safe: build-push-action's `getList('')` returns `[]`, so no `--cache-to` flag
+  is passed. If you ever add `pull_request_target`, `issue_comment` or `pull_request` with
+  `types: [closed]`, those events get **read-only** Actions cache in the default-branch context:
+  keep `cache-from`, drop `cache-to`.
+- Multi-arch (`linux/amd64,linux/arm64`) works only because `setup-qemu-action` runs **before**
+  `setup-buildx-action`, and because the image installs with `--ignore-scripts`: better-sqlite3
+  ships `prebuilds/linuxmusl-arm64.node`, so no compiler is needed on either arch. If someone
+  ever drops `--ignore-scripts` or adds `--platform linux/arm/v7`, that prebuild does not exist.
+- No secret reaches the build: `.dockerignore` drops `.env`, and the app reads its keys from the
+  environment at run time. Do not add `build-args` with credentials to this workflow.
+- Default provenance/SBOM attestations stay on, which shows an `unknown/unknown` entry in the
+  GHCR manifest list. That is expected; `provenance: false` would hide it and lose the attestation.

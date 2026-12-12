@@ -8,6 +8,8 @@
 
 services:
   hevy-coach:
+    # Remove `build` and set `image: ghcr.io/fleury08/hevy-coach:latest` to run the image
+    # published by .github/workflows/ci.yml instead of building one here.
     build: .
     image: hevy-coach:latest
     restart: unless-stopped
